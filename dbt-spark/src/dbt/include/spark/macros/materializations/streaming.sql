@@ -1,7 +1,7 @@
 {% materialization streaming, adapter='spark', supported_languages=['sql', 'python'] %}
   {%- set language = model['language'] -%}
-    {%- set partition_file_format = config.get('file_format') or 'iceberg' -%}
-    {% do dbt_spark_validate_partition_by(config.get('partition_by'), partition_file_format, 'streaming', false, 'streaming') %}
+    {%- set partition_file_format = config.get('file_format') -%}
+    {% do dbt_spark_validate_partition_by(config.get('partition_by'), config.get('file_format') or 'iceberg', 'streaming', false, 'streaming') %}
   {%- set identifier = model['alias'] -%}
   {%- set grant_config = config.get('grants') -%}
   {%- set target_relation = api.Relation.create(identifier=identifier,

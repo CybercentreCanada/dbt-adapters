@@ -412,7 +412,11 @@ def test_streaming_materialization_creates_v2_sink_and_syncs_metadata():
 
 @pytest.mark.parametrize("language", ["sql", "python"])
 @pytest.mark.parametrize("active", [False, True])
-def test_existing_target_metadata_is_synchronized(language, active):
+@pytest.mark.parametrize(
+    "file_format,expected_format",
+    [(None, None), ("iceberg", "iceberg"), ("delta", "delta")],
+)
+def test_existing_target_metadata_is_synchronized(language, active, file_format, expected_format):
     dataframe_type = type("DataFrame", (), {})
     df = dataframe_type()
     df.isStreaming = True
@@ -423,8 +427,14 @@ def test_existing_target_metadata_is_synchronized(language, active):
     spark.streams.active = [query] if active else []
     spark.readStream.table.return_value = df
     spark.sql.return_value = df
+    config = {
+        "submission_method": "spark_session_based_cluster",
+        "tblproperties": {"owner": "team"},
+    }
+    if file_format is not None:
+        config["file_format"] = file_format
     materialize, events = _materialization(
-        {"submission_method": "spark_session_based_cluster", "tblproperties": {"owner": "team"}},
+        config,
         language,
         old_relation="analytics.stream",
         compiled_code=(
@@ -456,7 +466,7 @@ def test_existing_target_metadata_is_synchronized(language, active):
         "persist_constraints",
         "run_hooks",
     ]
-    events.check_partition_sync.assert_called_once_with("analytics.stream", "iceberg", None)
+    events.check_partition_sync.assert_called_once_with("analytics.stream", expected_format, None)
     events.sync_tblproperties.assert_called_once_with("analytics.stream", {"owner": "team"})
 
 
