@@ -459,6 +459,122 @@ class TestSparkMacros(unittest.TestCase):
                         else:
                             writer.partitionedBy.assert_not_called()
 
+    def test_python_table_accepts_empty_spark_dataframe(self):
+        self.default_context["python__location_clause"] = lambda *_: ""
+        dataframe_type = type("DataFrame", (), {})
+        dataframe = dataframe_type()
+        dataframe.schema = [("id", "int")]
+        dataframe.createOrReplaceTempView = mock.Mock()
+        pyspark = SimpleNamespace(
+            sql=SimpleNamespace(
+                dataframe=SimpleNamespace(DataFrame=dataframe_type),
+                functions=SimpleNamespace(),
+            )
+        )
+        rendered = self.__get_python_table_template().module.py_write_table(
+            "", "catalog.schema.empty_result", True
+        )
+        modules = {
+            "pyspark": pyspark,
+            "pyspark.sql": pyspark.sql,
+            "pyspark.sql.functions": pyspark.sql.functions,
+            "pyspark.pandas": None,
+            "pandas": None,
+            "databricks.koalas": None,
+        }
+
+        with mock.patch.dict(sys.modules, modules):
+            exec(
+                compile(rendered, "python_table_empty.py", "exec"),
+                {
+                    "spark": mock.Mock(),
+                    "dbtObj": mock.Mock(),
+                    "model": mock.Mock(return_value=dataframe),
+                },
+            )
+
+        dataframe.createOrReplaceTempView.assert_called_once_with("catalog.schema.empty_result")
+
+    def test_python_table_converts_supported_pandas_dataframe(self):
+        self.default_context["python__location_clause"] = lambda *_: ""
+        dataframe_type = type("DataFrame", (), {})
+        pandas_dataframe_type = type("PandasDataFrame", (), {})
+        pandas_dataframe = pandas_dataframe_type()
+        spark_dataframe = dataframe_type()
+        spark_dataframe.createOrReplaceTempView = mock.Mock()
+        spark = mock.Mock()
+        spark.createDataFrame.return_value = spark_dataframe
+        pandas = SimpleNamespace(
+            core=SimpleNamespace(frame=SimpleNamespace(DataFrame=pandas_dataframe_type))
+        )
+        pyspark = SimpleNamespace(
+            sql=SimpleNamespace(
+                dataframe=SimpleNamespace(DataFrame=dataframe_type),
+                functions=SimpleNamespace(),
+            )
+        )
+        rendered = self.__get_python_table_template().module.py_write_table(
+            "", "catalog.schema.pandas_result", True
+        )
+        modules = {
+            "pyspark": pyspark,
+            "pyspark.sql": pyspark.sql,
+            "pyspark.sql.functions": pyspark.sql.functions,
+            "pyspark.pandas": None,
+            "pandas": pandas,
+            "databricks.koalas": None,
+        }
+
+        with mock.patch.dict(sys.modules, modules):
+            exec(
+                compile(rendered, "python_table_pandas.py", "exec"),
+                {
+                    "spark": spark,
+                    "dbtObj": mock.Mock(),
+                    "model": mock.Mock(return_value=pandas_dataframe),
+                },
+            )
+
+        spark.createDataFrame.assert_called_once_with(pandas_dataframe)
+        spark_dataframe.createOrReplaceTempView.assert_called_once_with(
+            "catalog.schema.pandas_result"
+        )
+
+    def test_python_table_rejects_unsupported_model_results(self):
+        self.default_context["python__location_clause"] = lambda *_: ""
+        dataframe_type = type("DataFrame", (), {})
+        pyspark = SimpleNamespace(
+            sql=SimpleNamespace(
+                dataframe=SimpleNamespace(DataFrame=dataframe_type),
+                functions=SimpleNamespace(),
+            )
+        )
+        rendered = self.__get_python_table_template().module.py_write_table(
+            "", "catalog.schema.invalid_result", True
+        )
+        modules = {
+            "pyspark": pyspark,
+            "pyspark.sql": pyspark.sql,
+            "pyspark.sql.functions": pyspark.sql.functions,
+            "pyspark.pandas": None,
+            "pandas": None,
+            "databricks.koalas": None,
+        }
+
+        for result in (None, 1, {"id": 1}, [1]):
+            with self.subTest(result=result), mock.patch.dict(sys.modules, modules):
+                with self.assertRaisesRegex(
+                    Exception, "is not a supported type for dbt Python materialization"
+                ):
+                    exec(
+                        compile(rendered, "python_table_unsupported.py", "exec"),
+                        {
+                            "spark": mock.Mock(),
+                            "dbtObj": mock.Mock(),
+                            "model": mock.Mock(return_value=result),
+                        },
+                    )
+
     def test_macros_create_table_as_comment(self):
         template = self.__get_template("adapters.sql")
 

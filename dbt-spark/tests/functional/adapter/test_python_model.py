@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 
-from dbt.tests.util import run_dbt, write_file
+from dbt.tests.util import relation_from_name, run_dbt, write_file
 from dbt.tests.adapter.python_model.test_python_model import (
     BasePythonModelTests,
     BasePythonIncrementalTests,
@@ -115,6 +115,34 @@ def model(dbt, spark):
     data = [[1,2]] * 10
     return spark.createDataFrame(data, schema=['test1', 'test3'])
 """
+
+
+class TestSessionPythonModel:
+    @pytest.fixture(scope="class")
+    def project_config_update(self, local_session_profile):
+        return {"models": {"+file_format": "iceberg"}}
+
+    @pytest.fixture(scope="class")
+    def models(self, local_session_profile):
+        return {
+            "session_source.sql": "select 1 as id, 'first' as value union all select 2, 'second'",
+            "session_table.py": """
+def model(dbt, spark):
+    dbt.config(
+        materialized='table',
+        submission_method='spark_session_based_cluster',
+    )
+    return dbt.ref('session_source')
+""",
+        }
+
+    def test_session_python_table_publishes_rows(self, project):
+        results = run_dbt(["run", "--select", "+session_table"])
+        assert {result.node.name for result in results} == {"session_source", "session_table"}
+
+        relation = relation_from_name(project.adapter, "session_table")
+        rows = project.run_sql(f"select id, value from {relation} order by id", fetch="all")
+        assert [tuple(row) for row in rows] == [(1, "first"), (2, "second")]
 
 
 @pytest.mark.skip_profile(

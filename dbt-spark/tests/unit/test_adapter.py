@@ -2,6 +2,7 @@ import unittest
 import pytest
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import get_context
+from types import SimpleNamespace
 from unittest import mock
 
 from dbt_common.exceptions import DbtRuntimeError
@@ -53,6 +54,55 @@ def test_iceberg_listing_dispatch(target_http, flags, eligible, expected):
         assert method.call_count == int(name == expected)
     assert detect.call_count == int(all(flags.values()))
     assert bool(adapter.behavior.iceberg_listing_fast) == flags.get("iceberg_listing_fast", True)
+
+
+@pytest.mark.parametrize(
+    "model_config,expected_submission",
+    [
+        ({}, "all_purpose_cluster"),
+        (
+            {"submission_method": "spark_session_based_cluster"},
+            "spark_session_based_cluster",
+        ),
+    ],
+)
+def test_python_submission_selection_is_independent_of_session_connection(
+    target_http, model_config, expected_submission
+):
+    adapter = SparkAdapter(target_http, get_context("spawn"))
+    helper = mock.Mock()
+    helpers = {
+        "all_purpose_cluster": mock.Mock(return_value=helper),
+        "spark_session_based_cluster": mock.Mock(return_value=helper),
+    }
+    response = SimpleNamespace(_message="OK")
+
+    with (
+        mock.patch.object(adapter.config.credentials, "method", SparkConnectionMethod.SESSION),
+        mock.patch.object(
+            SparkAdapter,
+            "python_submission_helpers",
+            new_callable=mock.PropertyMock,
+            return_value=helpers,
+        ),
+        mock.patch.object(
+            adapter, "generate_python_submission_response", return_value=response
+        ) as generate_response,
+        mock.patch.object(
+            adapter.connections,
+            "get_thread_connection",
+            return_value=SimpleNamespace(name="python-submission-test"),
+        ),
+    ):
+        assert adapter.config.credentials.method == SparkConnectionMethod.SESSION
+        assert adapter.default_python_submission_method == "all_purpose_cluster"
+        assert adapter.submit_python_job({"config": model_config}, "compiled model") is response
+
+    helpers[expected_submission].assert_called_once_with(
+        {"config": model_config}, target_http.credentials
+    )
+    helper.submit.assert_called_once_with("compiled model")
+    generate_response.assert_called_once_with(helper.submit.return_value)
 
 
 @pytest.mark.parametrize("table_count", [0, 1, 1000])
