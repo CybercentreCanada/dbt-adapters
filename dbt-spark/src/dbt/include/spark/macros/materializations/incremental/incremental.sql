@@ -138,6 +138,9 @@
   {%- else -%}
     {#-- Relation must be merged --#}
     {% set evolve_write_order = write_order_enabled and on_schema_change in ('append_new_columns', 'sync_all_columns') %}
+    {%- if language == 'python' and not use_temporary_view and tmp_relation.identifier == target_relation.identifier -%}
+      {{ exceptions.raise_compiler_error("Resolved Python incremental staging relation identifier '" ~ tmp_relation.identifier ~ "' matches the target identifier; choose a distinct identifier.") }}
+    {%- endif -%}
     {%- if sync_metadata and not evolve_write_order -%}
       {% if write_order_enabled %}
         {% set target_relation = adapter.sync_write_order(target_relation, model.config) %}

@@ -50,16 +50,15 @@
 
 {% macro python__location_clause(target_relation=none) %}
   {%- set location_root = config.get('location_root', validator=validation.any[basestring]) -%}
-  {%- set identifier = model['alias'] -%}
+  {%- set model_identifier = model['alias'] -%}
+  {%- set identifier = model_identifier -%}
   {%- if target_relation is not none -%}
     {%- if target_relation is string -%}
       {%- set target_identifier = target_relation.split('.')[-1] -%}
     {%- else -%}
       {%- set target_identifier = target_relation.identifier -%}
     {%- endif -%}
-    {%- if target_identifier.startswith(identifier ~ '__dbt_tmp') -%}
-      {%- set identifier = target_identifier -%}
-    {%- endif -%}
+    {%- set identifier = target_identifier -%}
   {%- endif -%}
   {%- if location_root is not none -%}
 target_location = {{ (location_root ~ '/' ~ identifier) | tojson }}
@@ -69,7 +68,7 @@ writer = writer.tableProperty("location", target_location)
 writer = writer.option("location", target_location)
   {%- endif %}
   {%- elif adapter.behavior.require_location_root %}
-    {{ exceptions.raise_compiler_error("location_root is required for model '" ~ identifier ~ "'. Set location_root in your model config or disable the require_location_root flag.") }}
+    {{ exceptions.raise_compiler_error("location_root is required for model '" ~ model_identifier ~ "'. Set location_root in your model config or disable the require_location_root flag.") }}
   {%- endif %}
 {%- endmacro -%}
 

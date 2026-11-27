@@ -307,6 +307,9 @@ class TestSparkMacros(unittest.TestCase):
             "catalog.schema.my_table__dbt_tmp"
         )
         self.assertIn('target_location = "/mnt/root/my_table__dbt_tmp"', staging_by_name)
+        custom_staging_relation = SimpleNamespace(identifier="custom_staging_table")
+        custom_staging = template.module.python__location_clause(custom_staging_relation)
+        self.assertIn('target_location = "/mnt/root/custom_staging_table"', custom_staging)
 
     def test_python_location_clause_preserves_non_iceberg_option(self):
         self.config["location_root"] = "/mnt/root"
@@ -322,6 +325,21 @@ class TestSparkMacros(unittest.TestCase):
         self.assertIn('writer = writer.tableProperty("location", target_location)', python)
         self.config["location_root"] = None
         self.assertEqual(template.module.python__location_clause().strip(), "")
+
+    def test_python_location_clause_requires_location_root_when_enabled(self):
+        template = self.__get_template("adapters.sql")
+        self.default_context["model"].alias = "my_table"
+        self.default_context["adapter"].behavior.require_location_root = True
+
+        def raise_compiler_error(message):
+            raise RuntimeError(message)
+
+        self.default_context["exceptions"].raise_compiler_error.side_effect = raise_compiler_error
+
+        with self.assertRaisesRegex(
+            RuntimeError, "location_root is required for model 'my_table'"
+        ):
+            template.module.python__location_clause()
 
     def __get_python_table_template(self):
         source = (
