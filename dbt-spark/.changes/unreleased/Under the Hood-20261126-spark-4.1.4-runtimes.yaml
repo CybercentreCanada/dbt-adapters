@@ -1,0 +1,5 @@
+kind: Under the Hood
+body: Align all dbt-spark test and CI Spark runtimes to Spark 4.1.4 on Java 17 (hatch local-spark-tests, local-spark-iceberg and write-order-tests, the Docker thrift image and the dagger Spark container, with the Hudi bundle moved to hudi-spark4.1-bundle_2.13:1.2.1 and spark.driver.userClassPathFirst removed because it breaks Hudi writes on Spark 4.1), and add a functional test that every version of a versioned hourly microbatch model stays partitioned by hours(event_time).
+time: 2026-11-26T21:40:00-05:00
+custom:
+  Author: cccs-jn

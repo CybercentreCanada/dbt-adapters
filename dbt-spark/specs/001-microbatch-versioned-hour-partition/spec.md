@@ -4,7 +4,7 @@
 
 **Created**: 2026-11-26
 
-**Status**: Draft
+**Status**: Implemented — tests passed without an adapter fix (FR-010 conditional path not triggered)
 
 **Input**: User description: "this spec applies to the dbt-spark module, write a test case to make sure models with multiple version that are of type microbatch and are partition by hour endup both version being partition by hour, this is running on apache spark 4.1.4 , apache iceberg"
 

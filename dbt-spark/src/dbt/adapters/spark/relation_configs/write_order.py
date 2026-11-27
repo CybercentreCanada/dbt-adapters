@@ -181,9 +181,9 @@ class WriteOrderManager:
 
     def supported(self, explicit: bool) -> bool:
         version = str(self.execute("SELECT version()")[0][0])
-        supported = re.match(r"^4\.0\.", version) is not None
+        supported = re.match(r"^4\.1\.", version) is not None
         if explicit and not supported:
-            raise ValueError(f"write_order requires certified Spark 4.0.x; found {version}")
+            raise ValueError(f"write_order requires certified Spark 4.1.x; found {version}")
         return supported
 
     def metadata(self, target: str) -> Dict[str, Any]:

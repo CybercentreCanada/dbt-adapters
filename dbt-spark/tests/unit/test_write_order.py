@@ -87,17 +87,17 @@ def test_metadata_resolves_field_ids_without_splitting_quoted_column_names():
     assert relation.incorporate(identifier="copy").write_order == relation.write_order
 
 
-@pytest.mark.parametrize("version", ["3.5.6", "4.1.2", "5.0.0"])
+@pytest.mark.parametrize("version", ["3.5.6", "4.0.3", "4.2.0", "5.0.0"])
 def test_unsupported_runtimes_preserve_omission_and_reject_explicit_config(version):
     manager = WriteOrderManager(lambda _: [(version,)])
     assert manager.supported(False) is False
-    with pytest.raises(ValueError, match="certified Spark 4.0.x"):
+    with pytest.raises(ValueError, match="certified Spark 4.1.x"):
         manager.supported(True)
 
 
 def test_missing_extensions_is_an_actionable_failure():
     manager = WriteOrderManager(
-        lambda sql: [("4.0.3",)] if sql.startswith("SELECT") else [("", "")]
+        lambda sql: [("4.1.4",)] if sql.startswith("SELECT") else [("", "")]
     )
     with pytest.raises(ValueError, match="preconfigured"):
         manager.enabled(None, True, {})
@@ -126,7 +126,7 @@ def test_complete_describe_captures_simple_order_but_not_ambiguous_display():
 
 def test_non_iceberg_existing_target_preserves_omission_and_rejects_explicit_order():
     responses = {
-        "SELECT version()": [("4.0.3",)],
+        "SELECT version()": [("4.1.4",)],
         "SET spark.sql.extensions": [
             (
                 "spark.sql.extensions",
@@ -144,7 +144,7 @@ def test_non_iceberg_existing_target_preserves_omission_and_rejects_explicit_ord
 def test_unsupported_format_preserves_omission_without_requiring_sort_metadata_or_extensions():
     def execute(sql):
         if sql == "SELECT version()":
-            return [("4.0.3",)]
+            return [("4.1.4",)]
         if sql.startswith("DESCRIBE"):
             return [("Provider", "iceberg", "")]
         if sql.startswith("SELECT file"):

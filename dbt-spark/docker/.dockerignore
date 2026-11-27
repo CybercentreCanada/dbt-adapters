@@ -1,0 +1,6 @@
+.git/
+.dockerignore
+*.log*
+.env*
+coverage/
+README.md

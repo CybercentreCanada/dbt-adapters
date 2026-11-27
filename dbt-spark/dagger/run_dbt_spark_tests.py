@@ -114,7 +114,7 @@ def get_spark_container(client: dagger.Client) -> Tuple[dagger.Service, str]:
     spark_dir = client.host().directory("./dagger/spark-container")
     spark_ctr_base = (
         client.container()
-        .from_("eclipse-temurin:8-jre")
+        .from_("eclipse-temurin:17-jre")
         .with_directory("/spark_setup", spark_dir)
         .with_env_variable("SPARK_HOME", "/usr/spark")
         .with_env_variable("PATH", "/usr/spark/bin:/usr/spark/sbin:$PATH", expand=True)

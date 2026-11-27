@@ -28,7 +28,7 @@ are `table` and `incremental`, including initial creation, ordinary incremental
 runs, full refresh, and batch microbatch execution. Internal staging relations
 are not user-facing targets and must not inherit the target's order.
 
-Initial certification targets Apache Spark 4.0.x and Iceberg table format versions
+Certification targets Apache Spark 4.1.x (certified on 4.1.4; initially 4.0.x) and Iceberg table format versions
 2 and 3. Other Spark 4.x minor lines require separate certification with matching
 runtime artifacts. Older runtimes must retain existing behavior when the feature
 is not configured. The package-wide minimum Spark requirement must not be raised.
@@ -142,7 +142,8 @@ incremental strategies, and SQL/Python submission behavior must remain supported
 ### Constraints and patterns
 
 - **CON-001**: Changes belong to dbt-spark; avoid unrelated base-package or adapter changes.
-- **CON-002**: Require Spark 4.0.x for initial certification and Iceberg format v2/v3.
+- **CON-002**: Require Spark 4.1.x (certified on 4.1.4 with Iceberg 1.12.0; superseding the
+  initial 4.0.x certification) and Iceberg format v2/v3.
   Unsupported runtime/format plus explicit configuration must fail. No-option
   unsupported targets must not receive new ordering commands.
 - **CON-003**: Respect existing model table-format configuration. Do not automatically
@@ -389,12 +390,16 @@ Iceberg library versions and table format versions must never be conflated.
 
 ### Technology Platform Dependencies
 
-- **PLT-001**: Initial feature certification is Spark 4.0.x with Iceberg formats
-  v2/v3; other 4.x minor lines require independent certification.
+- **PLT-001**: Feature certification is Spark 4.1.x, verified on Spark 4.1.4 with
+  Iceberg 1.12.0 (`org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0`) and
+  formats v2/v3. It supersedes the initial Spark 4.0.x certification; Spark 4.0.x and
+  other 4.x minor lines are rejected and require independent certification.
 - **PLT-002**: A matching Iceberg runtime supporting both formats and ordering DDL.
   The source-verified baseline is Spark 4.0.0 with Iceberg library 1.10.0 using
   `org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0`. This is a concrete
   validation candidate, not a mandate to pin all deployments to that patch/release.
+  The current live baseline is Spark 4.1.4 with Iceberg 1.12.0 using
+  `org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0`.
 - **PLT-003**: Existing dbt-spark model configuration, macro dispatch, SQL/Python
   submission, relation metadata, and testing infrastructure.
 
@@ -496,7 +501,7 @@ Compliance requires:
 
 ### Implementation and validation evidence
 
-The concrete live environment is Spark 4.0.3, Scala 2.13, Iceberg library 1.10.0,
+The concrete live environment is Spark 4.1.4, Scala 2.13, Iceberg library 1.12.0,
 Python 3.12.3, Java 17, and an Iceberg Hadoop catalog. Both table formats v2 and v3
 are exercised. This evidence does not certify other Spark minors, other catalogs,
 or every additional feature of format v3.

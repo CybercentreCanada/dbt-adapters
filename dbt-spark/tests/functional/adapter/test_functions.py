@@ -103,7 +103,7 @@ def model(dbt, spark):
     def test_native_build_compile_render_results_and_cleanup(self, project):
         parameters = project.adapter.config.credentials.server_side_parameters
         spark = get_spark_session(parameters)
-        assert spark.version == "4.1.3"
+        assert spark.version == "4.1.4"
         try:
             parsed = run_dbt(["parse"])
             assert parsed is not None

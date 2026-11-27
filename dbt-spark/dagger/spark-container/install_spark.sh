@@ -1,7 +1,7 @@
 set -e
 
-SPARK_VERSION=3.1.3
-HADOOP_VERSION=3.2
+SPARK_VERSION=4.1.4
+HADOOP_VERSION=3
 
 apt-get update && \
 apt-get install -y wget netcat-openbsd procps libpostgresql-jdbc-java && \

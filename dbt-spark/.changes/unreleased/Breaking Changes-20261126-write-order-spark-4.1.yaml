@@ -1,0 +1,5 @@
+kind: Breaking Changes
+body: Iceberg write_order is now certified on Spark 4.1.x (verified on Spark 4.1.4 with iceberg-spark-runtime-4.1_2.13:1.12.0); an explicit write_order on Spark 4.0.x or other versions now fails with "write_order requires certified Spark 4.1.x". Omitting write_order keeps existing behavior.
+time: 2026-11-26T21:40:00-05:00
+custom:
+  Author: cccs-jn

@@ -10,7 +10,7 @@ from dbt_common.exceptions import DbtRuntimeError
 
 pytestmark = pytest.mark.skipif(
     os.getenv("DBT_RUN_SPARK_FUNCTION_TESTS") != "1",
-    reason="Set DBT_RUN_SPARK_FUNCTION_TESTS=1 to run Spark 4.1.3 UDF tests",
+    reason="Set DBT_RUN_SPARK_FUNCTION_TESTS=1 to run Spark 4.1.4 UDF tests",
 )
 
 
@@ -26,7 +26,7 @@ def spark():
         .config("spark.driver.bindAddress", "127.0.0.1")
         .getOrCreate()
     )
-    assert session.version == "4.1.3"
+    assert session.version == "4.1.4"
     yield session
     session.stop()
 

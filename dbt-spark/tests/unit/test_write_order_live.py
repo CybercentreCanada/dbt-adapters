@@ -1,4 +1,4 @@
-"""Opt-in policy and lifecycle tests on Spark 4.0 / Iceberg formats v2 and v3."""
+"""Opt-in policy and lifecycle tests on Spark 4.1 / Iceberg formats v2 and v3."""
 
 import os
 import json
@@ -47,12 +47,12 @@ def spark(tmp_path_factory):
         builder = builder.config("spark.jars", os.environ["DBT_ICEBERG_JAR"])
     else:
         builder = builder.config(
-            "spark.jars.packages", "org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0"
+            "spark.jars.packages", "org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0"
         )
     session = builder.getOrCreate()
-    if not session.version.startswith("4.0."):
+    if not session.version.startswith("4.1."):
         session.stop()
-        pytest.fail("Write-order certification requires Spark 4.0.x")
+        pytest.fail("Write-order certification requires Spark 4.1.x")
     session.sql("CREATE NAMESPACE IF NOT EXISTS test_catalog.default").collect()
     yield session
     session.stop()

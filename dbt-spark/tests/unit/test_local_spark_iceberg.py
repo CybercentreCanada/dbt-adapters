@@ -35,7 +35,7 @@ def test_hatch_environment_installs_project_without_default_extras():
     assert not env.get("detached", False)
     assert env["skip-install"] is False
     assert env["features"] == ["session"]
-    assert "pyspark==4.1.3" in env["dependencies"]
+    assert "pyspark==4.1.4" in env["dependencies"]
     assert "pip install -e ../dbt-tests-adapter" in env["pre-install-commands"]
 
 

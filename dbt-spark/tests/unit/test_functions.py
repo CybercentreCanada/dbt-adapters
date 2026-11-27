@@ -37,7 +37,7 @@ def function_model(language="sql", name="double_value", **configs):
 
 def session_mock():
     session = Mock()
-    session.version = "4.1.3"
+    session.version = "4.1.4"
     session.conf.get.return_value = "false"
     session.catalog.functionExists.return_value = False
     return session

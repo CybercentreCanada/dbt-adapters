@@ -149,7 +149,7 @@ replacement behavior.
 ### SQL and Python Scalar Functions with Polaris
 
 This fork supports **session-scoped** dbt function resources on Apache Spark
-**4.1.3** with an Apache Polaris Iceberg REST catalog. SQL functions use Spark's
+**4.1.4** with an Apache Polaris Iceberg REST catalog. SQL functions use Spark's
 native `CREATE OR REPLACE TEMPORARY FUNCTION`; Python functions use
 `spark.udf.register`. They execute in Spark, **not** in Polaris, and are removed
 when the dbt invocation finishes.
@@ -157,10 +157,10 @@ when the dbt invocation finishes.
 Install this adapter and a function-capable dbt-core runtime:
 
 ```sh
-pip install -e '.[session]' 'pyspark==4.1.3' 'dbt-core>=1.11,<2'
+pip install -e '.[session]' 'pyspark==4.1.4' 'dbt-core>=1.11,<2'
 ```
 
-The tested combination is Spark 4.1.3, Iceberg 1.12.0, and Polaris 1.8.0.
+The tested combination is Spark 4.1.4, Iceberg 1.12.0, and Polaris 1.8.0.
 The native dbt integration was verified with dbt-core 1.14.0a1; the minimum
 function-capable dbt-core release is not independently certified here.
 Provision compatible Python interpreters and imported libraries on the driver
@@ -377,7 +377,7 @@ distributing the RapidFuzz example above. For such libraries, use prepared
 images/environments, or a relocatable environment distributed with
 `spark.archives` and an explicitly configured worker interpreter. Archive-based
 environments must be compatible with the cluster manager and executor platform;
-see [Spark 4.1.3 Python package management](https://spark.apache.org/docs/4.1.3/api/python/tutorial/python_packaging.html)
+see [Spark 4.1.4 Python package management](https://spark.apache.org/docs/4.1.4/api/python/tutorial/python_packaging.html)
 for Conda, virtualenv, and PEX deployment details.
 
 Configure dependencies and worker interpreters **before the first Spark
@@ -550,7 +550,7 @@ session correctness, and runner tests without loading transport fixtures. It doe
 
 The opt-in local functional target runs the Iceberg tblproperties, microbatch,
 relation-listing, Python incremental staging-location, adapter, persisted-comment,
-partition-drift, and SQL contract tests against an in-process Spark 4.1.3 session
+partition-drift, and SQL contract tests against an in-process Spark 4.1.4 session
 and Iceberg 1.12.0. It uses a dedicated `local_spark_iceberg` profile with an
 Iceberg `SparkCatalog` connected to a local REST catalog, backed by a warehouse under
 `.hatch/local-spark-iceberg/warehouse`; this profile is separate from the
@@ -572,7 +572,7 @@ docker compose -f docker/compose.local-spark-iceberg.yml down
 ```
 
 This command creates a dedicated Hatch environment with the functional test
-dependencies, editable adapter packages, and PySpark 4.1.3, and enables the
+dependencies, editable adapter packages, and PySpark 4.1.4, and enables the
 Iceberg listing test's opt-in flag. The independent environment uses a
 self-referencing Hatch template, not detached mode (which disables project
 installation).
@@ -632,7 +632,7 @@ contracts remain excluded because dbt-core rejects them; see the
 Transport polling/retry tests, credential validation, telemetry, and pure
 Python parsing tests remain in the unit suite. Streaming/batch writer tests
 remain in `local-spark-tests:test`; write-order certification retains its
-separate Spark 4.0 environment.
+separate Spark 4.1.4 environment.
 
 ### Session cursor and partition correctness
 
@@ -710,7 +710,7 @@ SQL partition syntax and microbatch processing windows are unchanged.
 ### Iceberg Write Order
 
 Batch SQL and Python `table` and `incremental` models can configure Iceberg write
-ordering on **Spark 4.0.x** and **Iceberg table formats v2/v3**:
+ordering on **Spark 4.1.x** and **Iceberg table formats v2/v3**:
 
 ```sql
 {{ config(
@@ -772,8 +772,8 @@ Prerequisites include preconfigured Iceberg SQL extensions, a matching runtime
 artifact, catalog CREATE/DROP permissions for isolated probe tables, and Spark
 read access to the catalog's metadata JSON files. Atomic replacement requires
 `org.apache.iceberg.spark.SparkCatalog`, not `SparkSessionCatalog`. The tested
-baseline is Spark **4.0.3**, Scala **2.13**, Iceberg library **1.10.0**
-(`org.apache.iceberg:iceberg-spark-runtime-4.0_2.13:1.10.0`), with a Hadoop catalog.
+baseline is Spark **4.1.4**, Scala **2.13**, Iceberg library **1.12.0**
+(`org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:1.12.0`), with a Hadoop catalog.
 Other catalogs and Spark 4.x minor lines require separate verification.
 
 Iceberg table format versions are not library versions. Existing
