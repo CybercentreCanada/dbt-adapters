@@ -289,6 +289,110 @@ named handler. `entry_point` names the generated wrapper. Arguments preserve
 their declared order; the Spark return type is explicit. Python argument type
 metadata does not enforce a warehouse-style input signature.
 
+#### External Python libraries for UDFs
+
+The adapter does **not** install Python dependencies for individual functions.
+Install or distribute every imported library, including its transitive
+dependencies, to both the **driver** running dbt and the **executors** running
+Python workers. Installing a package only on the driver is insufficient for a
+distributed cluster. Apache Polaris stores Iceberg catalog metadata; it does
+not distribute Python libraries.
+
+Import libraries inside the function body, for example:
+
+```python
+from rapidfuzz.fuzz import ratio
+
+if value is None:
+    return None
+return float(ratio(value, "example"))
+```
+
+For this example, declare an argument named `value` with type `STRING` and a
+return type of `DOUBLE` in the function properties.
+
+**Local Spark:** install dependencies in the Python environment used to run dbt,
+and ensure local Spark workers use that same environment:
+
+```sh
+python -m pip install 'rapidfuzz==3.14.1'
+export PYSPARK_PYTHON="$(python -c 'import sys; print(sys.executable)')"
+dbt build --select +amount_report
+```
+
+The dependency version above is an example pin, not an adapter requirement.
+Use versions compatible with your Python runtime.
+
+**Distributed Spark (recommended):** bake pinned dependencies into the driver
+and executor container images, or install them in the Python environment on
+every worker node. For example, run the following during image provisioning,
+using the interpreter that will execute dbt or Spark workers:
+
+```sh
+/opt/venv/bin/python -m pip install 'rapidfuzz==3.14.1'
+```
+
+Run dbt from the prepared driver environment. If each executor has its prepared
+environment at `/opt/venv`, merge the following into the profile's existing
+`server_side_parameters`:
+
+```yaml
+server_side_parameters:
+  spark.pyspark.python: "/opt/venv/bin/python"
+```
+
+This path must exist on every executor; it does not copy the driver's virtual
+environment to the cluster. Keep driver and worker Python major/minor versions
+aligned, and build dependencies for the executor operating system and
+architecture. `runtime_version` only checks the driver version; it does not
+provision workers or dependencies. Libraries with native extensions may also
+require operating-system libraries in the executor image.
+
+**Pure-Python code distribution:** Spark can distribute `.py`, `.zip`, and
+`.egg` files through `spark.submit.pyFiles`. For example, package your code with
+the importable package directory at the root of the ZIP:
+
+```text
+udf_dependencies.zip
+  company_udf_helpers/
+    __init__.py
+    text.py
+```
+
+Merge this setting into the profile:
+
+```yaml
+server_side_parameters:
+  spark.submit.pyFiles: "/opt/dependencies/udf_dependencies.zip"
+```
+
+Make the archive available to the driver before starting dbt. Spark distributes
+it to executors; include all required pure-Python dependencies in the archive
+or provide additional files as a comma-separated list. The UDF body can then
+use `from company_udf_helpers.text import normalize`.
+
+`spark.submit.pyFiles` does **not** install packages from PyPI and does **not**
+support wheel files or native compiled dependencies. It is not suitable for
+distributing the RapidFuzz example above. For such libraries, use prepared
+images/environments, or a relocatable environment distributed with
+`spark.archives` and an explicitly configured worker interpreter. Archive-based
+environments must be compatible with the cluster manager and executor platform;
+see [Spark 4.1.3 Python package management](https://spark.apache.org/docs/4.1.3/api/python/tutorial/python_packaging.html)
+for Conda, virtualenv, and PEX deployment details.
+
+Configure dependencies and worker interpreters **before the first Spark
+session starts**. Restart the dbt/Spark process after changing them; an existing
+Spark context or Python worker may retain its previous configuration.
+Do not run `pip install` inside a UDF.
+
+To verify executor availability, evaluate the function against a multi-partition
+DataFrame and trigger an action such as `collect()` or a table write. A
+successful driver import or function registration alone does not prove that
+workers can import the library. `ModuleNotFoundError` during evaluation usually
+means the worker environment or distributed package is missing a dependency.
+
+#### Consume the functions
+
 Create `models/amount_report.sql`:
 
 ```sql
