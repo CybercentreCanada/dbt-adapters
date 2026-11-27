@@ -15,6 +15,32 @@ if TYPE_CHECKING:
     from pyspark.sql import SparkSession
 
 
+_SENSITIVE_CONF_MARKERS = (
+    "credential",
+    "password",
+    "secret",
+    "token",
+    "authorization",
+    "private_key",
+)
+
+
+def _sanitize_spark_error(spark: "SparkSession", exc: Exception) -> str:
+    message = str(exc)
+    try:
+        entries = spark.sparkContext.getConf().getAll()
+    except (AttributeError, RuntimeError, TypeError):
+        entries = ()
+    if not isinstance(entries, (list, tuple)):
+        entries = ()
+    for key, value in entries:
+        if not isinstance(key, str) or not isinstance(value, str) or not value:
+            continue
+        if any(marker in key.lower() for marker in _SENSITIVE_CONF_MARKERS):
+            message = message.replace(value, "[REDACTED]")
+    return message
+
+
 def _identifier(value: Any, label: str, python: bool = False) -> str:
     if not isinstance(value, str) or not value or "\x00" in value:
         raise DbtRuntimeError(f"Invalid {label} for Spark function: {value!r}")
@@ -263,7 +289,8 @@ class SparkFunctionRegistry:
             condition = exc.getCondition() if isinstance(exc, PySparkException) else None
             raise DbtRuntimeError(
                 f"Failed to register Spark function {function.unique_id} "
-                f"({condition or type(exc).__name__}): {exc}"
+                f"({condition or type(exc).__name__}): "
+                f"{_sanitize_spark_error(spark, exc)}"
             ) from exc
         registered[key] = function
         fingerprints[function.unique_id] = fingerprint

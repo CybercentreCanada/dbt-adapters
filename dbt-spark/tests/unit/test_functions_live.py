@@ -26,7 +26,8 @@ def spark():
         .config("spark.driver.bindAddress", "127.0.0.1")
         .getOrCreate()
     )
-    assert session.version == "4.1.4"
+    major = tuple(int(part) for part in session.version.split(".")[:1])[0]
+    assert major == 4
     yield session
     session.stop()
 

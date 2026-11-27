@@ -85,8 +85,38 @@ def test_python_wrapper_does_not_execute_body():
     namespace = {}
     exec(function.python_code(), namespace)
     assert "spark" not in namespace and "dbt" not in namespace
+    assert "profile" not in namespace
+    assert "server_side_parameters" not in namespace
     with pytest.raises(RuntimeError, match="only on invocation"):
         namespace["implementation"](1)
+
+
+def test_python_wrapper_arity_matches_metadata():
+    model = function_model("python")
+    model["arguments"] = [
+        {"name": "left", "data_type": "INT"},
+        {"name": "right", "data_type": "INT"},
+    ]
+    model["compiled_code"] = "return left + right"
+    function = SparkFunction.from_model(model)
+    namespace = {}
+    exec(function.python_code(), namespace)
+    callable_function = namespace[function.entry_point]
+    assert callable_function(2, 3) == 5
+    with pytest.raises(TypeError):
+        callable_function(2)
+
+
+def test_registration_error_redacts_sensitive_spark_values(monkeypatch):
+    from dbt.adapters.spark.functions import _sanitize_spark_error
+
+    spark = session_mock()
+    spark.sparkContext.getConf().getAll.return_value = (
+        ("spark.sql.catalog.polaris.credential", "secret-value"),
+        ("spark.sql.catalog.polaris.uri", "https://catalog.example"),
+    )
+    exc = RuntimeError("authorization failed for secret-value")
+    assert _sanitize_spark_error(spark, exc) == "authorization failed for [REDACTED]"
 
 
 def test_function_relation_rendering_only():
