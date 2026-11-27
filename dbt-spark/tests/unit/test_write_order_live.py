@@ -526,6 +526,35 @@ def test_new_target_omitted_or_empty_policy_is_unordered(
 
 
 @pytest.mark.parametrize("format_version", [2, 3])
+def test_policy_sync_does_not_rewrite_data_files_or_change_format(spark, format_version):
+    target = "test_catalog.default.policy_only_" + uuid.uuid4().hex
+    manager = WriteOrderManager(lambda sql: spark.sql(sql).collect())
+    spark.sql(
+        f"CREATE TABLE {target} USING iceberg "
+        f"TBLPROPERTIES ('format-version'='{format_version}') AS "
+        "SELECT * FROM VALUES (1), (2) AS rows(id)"
+    ).collect()
+
+    try:
+        original_files = {
+            row.file_path for row in spark.sql(f"SELECT file_path FROM {target}.files").collect()
+        }
+        original_format = manager.metadata(target)["format-version"]
+        assert original_files
+
+        manager.sync(target, WriteOrder.from_config(["id DESC"]))
+
+        updated_files = {
+            row.file_path for row in spark.sql(f"SELECT file_path FROM {target}.files").collect()
+        }
+        updated_format = manager.metadata(target)["format-version"]
+        assert updated_files == original_files
+        assert updated_format == original_format == format_version
+    finally:
+        spark.sql(f"DROP TABLE IF EXISTS {target}").collect()
+
+
+@pytest.mark.parametrize("format_version", [2, 3])
 @pytest.mark.parametrize("language", ["sql", "python"])
 @pytest.mark.parametrize("schema_policy", ["append_new_columns", "sync_all_columns"])
 def test_order_can_reference_a_new_column_with_schema_evolution(

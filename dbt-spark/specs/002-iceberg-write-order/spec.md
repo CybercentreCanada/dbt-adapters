@@ -113,7 +113,7 @@ An operator needs clear, reliable outcomes when table metadata is incomplete or 
 - **FR-001**: The system MUST provide one model configuration named `write_order` for ordered column terms.
 - **FR-002**: The system MUST distinguish an omitted `write_order` from an explicitly configured empty list.
 - **FR-003**: Omitted or empty `write_order` MUST request an unordered policy on supported Iceberg targets.
-- **FR-004**: The system MUST accept only bounded lists of column-sort terms, each containing a column reference and optional direction and null placement.
+- **FR-004**: The system MUST accept a list of column-sort terms, each restricted to a column reference with optional direction and null placement. No numeric maximum is imposed on the list; unsupported expression syntax is rejected.
 - **FR-005**: The system MUST preserve term sequence and normalize omitted direction to ascending and omitted null placement according to ascending-first or descending-last defaults.
 - **FR-006**: The system MUST ignore insignificant keyword and whitespace differences without changing identifier semantics.
 - **FR-007**: The system MUST reject scalar strings, null values, non-string entries, blank terms, malformed clauses, transforms, arbitrary expressions, and duplicate column references before target mutation.
@@ -138,7 +138,7 @@ An operator needs clear, reliable outcomes when table metadata is incomplete or 
 
 ### Key Entities
 
-- **Write-Order Term**: A bounded sort term containing a column reference, direction, and null placement.
+- **Write-Order Term**: A sort term restricted to a column reference, direction, and null placement.
 - **Desired Write Order**: Whether the author explicitly configured the feature and the normalized ordered or unordered policy.
 - **Current Write Order**: Ordered, unordered, or unknown state, together with metadata source and normalized terms.
 - **Target Relation**: The user-facing table being created or modified.
