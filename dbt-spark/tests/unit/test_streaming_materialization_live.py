@@ -2,6 +2,7 @@
 
 import os
 import re
+import shutil
 import subprocess
 import time
 import uuid
@@ -60,7 +61,10 @@ def _jinja_source() -> str:
 
 
 def _render_streaming_model(
-    target_name: str, checkpoint_basedir: Path, partition_by: list[str] | None = None
+    target_name: str,
+    checkpoint_basedir: Path,
+    partition_by: list[str] | None = None,
+    source_name: str | None = None,
 ) -> str:
     template = Environment(extensions=["jinja2.ext.do"]).from_string(_jinja_source())
     template.globals.update(
@@ -82,6 +86,12 @@ def _render_streaming_model(
                 {"behavior": type("Behavior", (), {"await_termination": _BehaviorFlag()})()},
             )(),
             "env_var": lambda _, default: default,
+            "model": type(
+                "Model",
+                (),
+                {"refs": [{"name": "source"}] if source_name else [], "sources": []},
+            )(),
+            "ref": lambda *args, **kwargs: source_name,
             "exceptions": type(
                 "Exceptions",
                 (),
@@ -107,6 +117,8 @@ def _render_streaming_model(
     compiled_code = """def model(dbt, spark):
     return spark.readStream.format(\"rate\").option(\"rowsPerSecond\", 10).load()
 """
+    if source_name:
+        return template.module.sql_stream_table(f"select * from {source_name}", target_name, False)
     return template.module.py_stream_table(compiled_code, target_name, False)
 
 
@@ -222,6 +234,31 @@ def test_streaming_materialization_starts_and_reuses_local_iceberg_stream(spark,
 
     active_query.stop()
     assert active_query.awaitTermination(10)
+
+
+def test_sql_streaming_materialization_starts_local_iceberg_stream(spark, tmp_path):
+    source_name = f"test_catalog.default.source_{uuid.uuid4().hex}"
+    target_name = f"test_catalog.default.streaming_{uuid.uuid4().hex}"
+    try:
+        spark.range(1).writeTo(source_name).using("iceberg").create()
+        rendered = _render_streaming_model(
+            target_name, tmp_path / "checkpoints", source_name=source_name
+        )
+        exec(compile(rendered, "sql_streaming_model.py", "exec"), {"spark": spark})
+
+        active = [query for query in spark.streams.active if query.name == target_name]
+        assert len(active) == 1
+        assert spark.table(target_name).schema == spark.table(source_name).schema
+    finally:
+        for query in spark.streams.active:
+            if query.name == target_name:
+                query.stop()
+                query.awaitTermination(10)
+        spark.sql(f"DROP TABLE IF EXISTS {target_name}")
+        spark.sql(f"DROP TABLE IF EXISTS {source_name}")
+        checkpoint_dir = tmp_path / "checkpoints"
+        if checkpoint_dir.exists():
+            shutil.rmtree(checkpoint_dir)
 
 
 def test_streaming_materialization_creates_partitioned_local_iceberg_stream(spark, tmp_path):

@@ -37,7 +37,8 @@ integration-tests = "python dagger/run_dbt_spark_tests.py {args:--profile apache
 docker-prod = "docker build -f docker/Dockerfile -t dbt-spark ."
 
 [envs.local-spark-tests]
-detached = true
+template = "local-spark-tests"
+skip-install = false
 dependencies = [
     "jinja2>=3.1,<4.0",
     "pyspark==4.1.4",

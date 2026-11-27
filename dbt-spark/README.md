@@ -1058,7 +1058,7 @@ flags:
 
 **Local streaming and batch materialization tests**
 
-The opt-in local tests start Spark 3.5.6 sessions, write a `rate` stream to a
+The opt-in local tests start PySpark 4.1.4 sessions, write a `rate` stream to a
 temporary Iceberg catalog, and verify batch partition transforms against stored
 Iceberg metadata. They require Java 11 or 17 and Maven/Ivy network access on their
 first run to fetch the Iceberg runtime package.
@@ -1071,10 +1071,11 @@ These tests are intentionally separate from the standard unit-test command.
 
 **Iceberg streaming writer options**
 
-`write_stream_options` is valid only when `file_format: iceberg`. Values must be
+Nonempty `write_stream_options` require `file_format: iceberg`; an empty mapping
+is accepted for other formats. Values must be
 strings; use the literal strings `"true"` and `"false"` rather than YAML boolean
-values. Unsupported option names, non-string values, and non-Iceberg usage raise
-a compiler error. This config is supported only by `materialized: streaming`.
+values. Invalid options are rejected before pre-hooks or target synchronization.
+This config is supported only by `materialized: streaming`.
 
 | Option | Values | Default | Description |
 |--------|--------|---------|-------------|
@@ -1130,9 +1131,14 @@ models:
 
 - Only `spark_session_based_cluster` is supported; job-cluster and remote
   submission methods cannot manage persistent local streaming queries.
-- dbt does not stop or restart an active stream. Updated `write_stream_options`
-  and `read_stream_options` take effect only after the current query is stopped
-  and dbt starts a new one.
+- dbt does not stop, restart, or supervise an active stream. Updated model code,
+  `write_stream_options`, and `read_stream_options` take effect only after the
+  current query is stopped externally and dbt starts a new one.
+- Operators own checkpoint retention, deletion, and migration. Full-refresh
+  behavior for streaming targets is not defined.
+- Additional trigger modes, mixed streaming and batch SQL inputs, and automatic
+  schema evolution are not provided by this materialization. Bounded microbatch
+  incremental models are a separate feature.
 - SQL model relation references are rewritten with SQLGlot, preserving aliases,
   CTEs, string literals, and comments while substituting the internal streaming
   temporary views.

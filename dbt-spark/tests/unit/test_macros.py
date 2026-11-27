@@ -92,6 +92,66 @@ class TestSparkMacros(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "materialized='streaming'"):
             template.module.table()
 
+    def test_clone_rejects_streaming_only_options_before_noop(self):
+        source = (
+            Path("src/dbt/include/spark/macros/materializations/clone.sql")
+            .read_text()
+            .replace(
+                "{%- materialization clone, adapter='spark' -%}",
+                "{% macro clone() %}",
+            )
+            .replace("{%- endmaterialization -%}", "{% endmacro %}")
+        )
+        template = Environment(extensions=["jinja2.ext.do"]).from_string(source)
+        self.config["read_stream_options"] = {}
+        self.default_context["exceptions"].raise_compiler_error.side_effect = lambda message: (
+            _ for _ in ()
+        ).throw(ValueError(message))
+        guard = self.__get_template("adapters.sql").module.spark__validate_streaming_options_config
+        template.globals.update(
+            {"spark__validate_streaming_options_config": guard, "defer_relation": None}
+        )
+        with self.assertRaisesRegex(ValueError, "materialized='streaming'"):
+            template.module.clone()
+
+    def test_seed_and_function_reject_streaming_only_options(self):
+        guard = self.__get_template("adapters.sql").module.spark__validate_streaming_options_config
+        self.config["write_stream_options"] = {}
+        self.default_context["exceptions"].raise_compiler_error.side_effect = lambda message: (
+            _ for _ in ()
+        ).throw(ValueError(message))
+        seed = self.jinja_env.get_template(
+            "materializations/seed.sql",
+            globals={"spark__validate_streaming_options_config": guard},
+        )
+        source = (
+            Path("src/dbt/include/spark/macros/materializations/functions.sql")
+            .read_text()
+            .replace(
+                "{% materialization function, adapter='spark', supported_languages=['sql', 'python'] %}",
+                "{% macro function() %}",
+            )
+            .replace("{% endmaterialization %}", "{% endmacro %}")
+        )
+        function = Environment(extensions=["jinja2.ext.do"]).from_string(source)
+        function.globals.update(
+            {
+                "spark__validate_streaming_options_config": guard,
+                "adapter": SimpleNamespace(type=lambda: "spark"),
+            }
+        )
+        for name, macro, args in (
+            ("seed reset", seed.module.spark__reset_csv_table, ({}, False, None, None)),
+            ("seed create", seed.module.spark__create_csv_table, ({}, None)),
+            ("seed load", seed.module.spark__load_csv_rows, ({}, None)),
+            ("function", function.module.function, ()),
+        ):
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, "materialized='streaming'"),
+            ):
+                macro(*args)
+
     def test_macros_create_table_as(self):
         template = self.__get_template("adapters.sql")
         sql = self.__run_macro(

@@ -8,6 +8,7 @@
 
 {%- materialization clone, adapter='spark' -%}
 
+  {% do spark__validate_streaming_options_config('clone') %}
   {%- set relations = {'relations': []} -%}
 
   {%- if not defer_relation -%}

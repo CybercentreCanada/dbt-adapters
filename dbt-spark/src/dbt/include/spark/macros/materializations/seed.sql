@@ -4,6 +4,7 @@
 
 
 {% macro spark__reset_csv_table(model, full_refresh, old_relation, agate_table) %}
+    {% do spark__validate_streaming_options_config('seed') %}
     {% if old_relation %}
         {{ adapter.drop_relation(old_relation) }}
     {% endif %}
@@ -14,6 +15,7 @@
 
 {% macro spark__load_csv_rows(model, agate_table) %}
 
+  {% do spark__validate_streaming_options_config('seed') %}
   {% do dbt_spark_validate_partition_by(model['config'].get('partition_by'), model['config'].get('file_format') or 'iceberg', 'sql', false, 'seed') %}
   {% set batch_size = get_batch_size() %}
   {% set column_override = model['config'].get('column_types', {}) %}
@@ -53,6 +55,7 @@
 
 
 {% macro spark__create_csv_table(model, agate_table) %}
+  {% do spark__validate_streaming_options_config('seed') %}
   {%- set column_override = model['config'].get('column_types', {}) -%}
   {%- set quote_seed_column = model['config'].get('quote_columns', None) -%}
 

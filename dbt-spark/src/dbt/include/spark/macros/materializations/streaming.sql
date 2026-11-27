@@ -14,6 +14,9 @@
     {{ exceptions.raise_compiler_error("The Spark streaming materialization requires submission_method='spark_session_based_cluster'.") }}
   {%- endif -%}
 
+  {% do spark__read_stream_options_clause('reader') %}
+  {% do spark__write_stream_options_clause() %}
+
   {{ run_hooks(pre_hooks) }}
 
   {%- if old_relation is not none -%}
@@ -63,7 +66,7 @@ if active_query is None:
 
 {{ start_stream('df', target_exists) | indent(4, true) }}
 else:
-    print(f"Stream {target_name} is already active (id={active_query.id}); skipping startup. Changed write_stream_options and read_stream_options take effect after the stream is restarted.")
+    print(f"Stream {target_name} is already active (id={active_query.id}); skipping startup. Changed write_stream_options and read_stream_options or model code take effect after the stream is externally restarted.")
 
 {% set await_termination = config.get('await_termination') %}
 {% if await_termination is none %}
@@ -110,7 +113,7 @@ if active_query is None:
     df = spark.sql(rewrite_streaming_sql({{ compiled_code | tojson }}, stream_inputs))
 {{ start_stream('df', target_exists) | indent(4, true) }}
 else:
-    print(f"Stream {target_name} is already active (id={active_query.id}); skipping startup. Changed write_stream_options and read_stream_options take effect after the stream is restarted.")
+    print(f"Stream {target_name} is already active (id={active_query.id}); skipping startup. Changed write_stream_options and read_stream_options or model code take effect after the stream is externally restarted.")
 
 {% set await_termination = config.get('await_termination') %}
 {% if await_termination is none %}
@@ -189,7 +192,7 @@ print(f"Started stream {target_name} (id={active_query.id}, checkpoint={checkpoi
         {%- elif value is not string -%}
             {{ exceptions.raise_compiler_error("write_stream_options '" ~ option ~ "' must have a string value") }}
         {%- endif -%}
-                .option("{{ option }}", "{{ spark__escape_single_quotes(value) }}")
+                .option({{ option | tojson }}, {{ value | tojson }})
     {%- endfor -%}
 {% endmacro %}
 
@@ -216,6 +219,6 @@ print(f"Started stream {target_name} (id={active_query.id}, checkpoint={checkpoi
         {%- elif option != 'startingVersion' and option not in ('streaming-skip-delete-snapshots', 'streamingSkipDeleteSnapshots', 'streaming-skip-overwrite-snapshots', 'streamingSkipOverwriteSnapshots') and not value.isdigit() -%}
             {{ exceptions.raise_compiler_error("read_stream_options '" ~ option ~ "' must be a numeric string") }}
         {%- endif -%}
-        {{ reader }} = {{ reader }}.option("{{ option }}", "{{ spark__escape_single_quotes(value) }}")
+        {{ reader }} = {{ reader }}.option({{ option | tojson }}, {{ value | tojson }})
     {% endfor %}
 {% endmacro %}

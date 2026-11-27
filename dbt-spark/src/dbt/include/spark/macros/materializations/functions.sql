@@ -2,6 +2,7 @@
     {% if adapter.type() != 'spark' %}
         {{ return(materialization_function_default()) }}
     {% endif %}
+    {% do spark__validate_streaming_options_config('function') %}
     {% set target_relation = this.incorporate(type=this.Function) %}
     {% set selected_functions = [] %}
     {% for uid in selected_resources %}

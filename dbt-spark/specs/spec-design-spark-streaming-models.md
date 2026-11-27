@@ -76,8 +76,8 @@ materialization starts a long-running Spark query.
   call `StreamingQuery.awaitTermination()`.
 - **REQ-009**: If a query with the target relation name is already active in the
   Spark session, dbt shall reuse it, skip model evaluation and query startup,
-  and report that changed read or write options require a query restart to take
-  effect.
+  and report that changed model code or read or write options require an
+  external query restart to take effect.
 - **REQ-010**: SQL model `ref()` and `source()` relations shall be loaded using
   `spark.readStream.table()` and rewritten to internal temporary views before
   the compiled SQL is executed. Every declared SQL input must be referenced by
@@ -88,11 +88,13 @@ materialization starts a long-running Spark query.
   configured `read_stream_options`.
 - **REQ-012**: `read_stream_options` shall be a mapping of supported option
   names to string values. Invalid container types, keys, value types, or
-  option-specific formats shall fail compilation.
+  option-specific formats shall fail compilation before pre-hooks or target
+  synchronization.
 - **REQ-013**: `write_stream_options` shall be a mapping of supported Iceberg
   writer option names to string values. Boolean-like options shall accept only
   the strings `"true"` or `"false"`. Non-empty writer options shall be rejected
-  when the sink format is not Iceberg.
+  when the sink format is not Iceberg; an empty mapping is accepted. Invalid
+  settings shall fail before pre-hooks or target synchronization.
 - **REQ-014**: The legacy `stream_options` configuration shall fail with a
   compiler error directing users to `write_stream_options`.
 - **REQ-015**: `read_stream_options` and `write_stream_options` shall be
