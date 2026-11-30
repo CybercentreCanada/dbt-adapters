@@ -57,6 +57,30 @@ def test_iceberg_listing_dispatch(target_http, flags, eligible, expected):
 
 
 @pytest.mark.parametrize(
+    "flags,expected_fast",
+    [
+        ({"iceberg_listing_fast": True, "use_v2_relation_listing": True}, True),
+        ({"iceberg_listing_fast": True, "use_v2_relation_listing": False}, False),
+    ],
+)
+def test_table_only_fast_listing_requires_v2_flag(target_http, flags, expected_fast):
+    with mock.patch.object(target_http, "flags", flags, create=True):
+        adapter = SparkAdapter(target_http, get_context("spawn"))
+    relation = adapter.Relation.create(database="polaris", schema="analytics")
+    with (
+        mock.patch.object(
+            SparkAdapter, "_table_only_mode", new_callable=mock.PropertyMock, return_value=True
+        ),
+        mock.patch.object(adapter, "_catalog_is_iceberg_only", return_value=True),
+        mock.patch.object(adapter, "_list_relations_fast", return_value=[]) as fast,
+        mock.patch.object(adapter, "_list_relations_using_describe", return_value=[]) as regular,
+    ):
+        adapter.list_relations_without_caching(relation)
+    assert fast.call_count == int(expected_fast)
+    assert regular.call_count == int(not expected_fast)
+
+
+@pytest.mark.parametrize(
     "model_config,expected_submission",
     [
         ({}, "all_purpose_cluster"),

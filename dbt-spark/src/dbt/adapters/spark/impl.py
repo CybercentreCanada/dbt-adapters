@@ -574,8 +574,10 @@ class SparkAdapter(SQLAdapter):
         kwargs = {"schema_relation": schema_relation}
 
         if self._table_only_mode:
-            if self.behavior.iceberg_listing_fast and self._catalog_is_iceberg_only(
-                schema_relation.database
+            if (
+                self.behavior.use_v2_relation_listing
+                and self.behavior.iceberg_listing_fast
+                and self._catalog_is_iceberg_only(schema_relation.database)
             ):
                 return self._list_relations_fast(schema_relation)
             return [
