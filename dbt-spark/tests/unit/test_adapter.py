@@ -1,4 +1,5 @@
 import unittest
+import agate
 import pytest
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import get_context
@@ -12,7 +13,9 @@ from dbt.adapters.spark import SparkAdapter, SparkColumn, SparkRelation
 from dbt.adapters.spark.connections import build_ssl_transport, SparkConnectionMethod
 from dbt.adapters.contracts.relation import RelationType
 from dbt.adapters.spark.impl import (
+    DESCRIBE_TABLE_EXTENDED_MACRO_NAME,
     LIST_RELATIONS_MACRO_NAME,
+    LIST_RELATIONS_SHOW_TABLES_MACRO_NAME,
     SCHEMA_NOT_FOUND_MESSAGES,
     TABLE_OR_VIEW_NOT_FOUND_MESSAGES,
 )
@@ -32,8 +35,28 @@ def listing_adapter(target_http):
     [
         ({}, True, "_list_relations_fast"),
         ({}, False, "_list_relations_v2_first"),
+        ({}, None, "_list_relations_v2_first"),
         ({"iceberg_listing_fast": False}, True, "_list_relations_v2_first"),
+        ({"iceberg_listing_fast": False}, False, "_list_relations_v2_first"),
+        ({"iceberg_listing_fast": False}, None, "_list_relations_v2_first"),
         ({"use_v2_relation_listing": False}, True, "_list_relations_v1_first"),
+        ({"use_v2_relation_listing": False}, False, "_list_relations_v1_first"),
+        ({"use_v2_relation_listing": False}, None, "_list_relations_v1_first"),
+        (
+            {"iceberg_listing_fast": False, "use_v2_relation_listing": False},
+            True,
+            "_list_relations_v1_first",
+        ),
+        (
+            {"iceberg_listing_fast": False, "use_v2_relation_listing": False},
+            False,
+            "_list_relations_v1_first",
+        ),
+        (
+            {"iceberg_listing_fast": False, "use_v2_relation_listing": False},
+            None,
+            "_list_relations_v1_first",
+        ),
     ],
 )
 def test_iceberg_listing_dispatch(target_http, flags, eligible, expected):
@@ -57,13 +80,16 @@ def test_iceberg_listing_dispatch(target_http, flags, eligible, expected):
 
 
 @pytest.mark.parametrize(
-    "flags,expected_fast",
+    "flags",
     [
-        ({"iceberg_listing_fast": True, "use_v2_relation_listing": True}, True),
-        ({"iceberg_listing_fast": True, "use_v2_relation_listing": False}, False),
+        {"iceberg_listing_fast": True, "use_v2_relation_listing": True},
+        {"iceberg_listing_fast": True, "use_v2_relation_listing": False},
+        {"iceberg_listing_fast": False, "use_v2_relation_listing": True},
+        {"iceberg_listing_fast": False, "use_v2_relation_listing": False},
     ],
 )
-def test_table_only_fast_listing_requires_v2_flag(target_http, flags, expected_fast):
+@pytest.mark.parametrize("eligible", [True, False, None])
+def test_table_only_fast_listing_requires_v2_flag(target_http, flags, eligible):
     with mock.patch.object(target_http, "flags", flags, create=True):
         adapter = SparkAdapter(target_http, get_context("spawn"))
     relation = adapter.Relation.create(database="polaris", schema="analytics")
@@ -71,13 +97,65 @@ def test_table_only_fast_listing_requires_v2_flag(target_http, flags, expected_f
         mock.patch.object(
             SparkAdapter, "_table_only_mode", new_callable=mock.PropertyMock, return_value=True
         ),
-        mock.patch.object(adapter, "_catalog_is_iceberg_only", return_value=True),
+        mock.patch.object(adapter, "_catalog_is_iceberg_only", return_value=eligible) as detect,
         mock.patch.object(adapter, "_list_relations_fast", return_value=[]) as fast,
         mock.patch.object(adapter, "_list_relations_using_describe", return_value=[]) as regular,
     ):
         adapter.list_relations_without_caching(relation)
+    expected_fast = bool(
+        flags["use_v2_relation_listing"] and flags["iceberg_listing_fast"] and eligible
+    )
     assert fast.call_count == int(expected_fast)
     assert regular.call_count == int(not expected_fast)
+    assert detect.call_count == int(all(flags.values()))
+
+
+def test_table_only_regular_listing_excludes_views(target_http):
+    adapter = SparkAdapter(target_http, get_context("spawn"))
+    schema = adapter.Relation.create(database="catalog", schema="analytics")
+    table = schema.incorporate(path={"identifier": "orders"}, type=RelationType.Table)
+    view = schema.incorporate(path={"identifier": "report"}, type=RelationType.View)
+    with (
+        mock.patch.object(
+            SparkAdapter, "_table_only_mode", new_callable=mock.PropertyMock, return_value=True
+        ),
+        mock.patch.object(adapter, "_catalog_is_iceberg_only", return_value=False),
+        mock.patch.object(adapter, "_list_relations_using_describe", return_value=[table, view]),
+    ):
+        assert adapter.list_relations_without_caching(schema) == [table]
+
+
+def test_listing_preference_preserves_iceberg_provider(target_http):
+    v1_rows = agate.Table(
+        [("analytics", "orders", False, "Type: TABLE\nProvider: iceberg\n")],
+        ["database", "name", "temporary", "information"],
+    )
+    v2_rows = agate.Table([("analytics", "orders", False)], ["database", "name", "temporary"])
+
+    def execute_macro(name, **kwargs):
+        if name == LIST_RELATIONS_MACRO_NAME:
+            return v1_rows
+        if name == LIST_RELATIONS_SHOW_TABLES_MACRO_NAME:
+            return v2_rows
+        assert name == DESCRIBE_TABLE_EXTENDED_MACRO_NAME
+        return [("Type", "TABLE", None), ("Provider", "iceberg", None)]
+
+    results = []
+    for prefer_v2 in (False, True):
+        flags = {"use_v2_relation_listing": prefer_v2, "iceberg_listing_fast": False}
+        with mock.patch.object(target_http, "flags", flags, create=True):
+            adapter = SparkAdapter(target_http, get_context("spawn"))
+        schema = adapter.Relation.create(database="catalog", schema="analytics")
+        with (
+            mock.patch.object(adapter, "_catalog_is_iceberg_only", return_value=False),
+            mock.patch.object(adapter, "execute_macro", side_effect=execute_macro),
+        ):
+            results.append(adapter.list_relations_without_caching(schema))
+    for relations in results:
+        assert len(relations) == 1
+        assert relations[0].identifier == "orders"
+        assert relations[0].is_table and relations[0].is_iceberg
+        assert "Provider: iceberg" in relations[0].information
 
 
 @pytest.mark.parametrize(

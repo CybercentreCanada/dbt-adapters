@@ -97,10 +97,10 @@ USE_V2_RELATION_LISTING = {
     "name": "use_v2_relation_listing",
     "default": True,
     "description": (
-        "When enabled, dbt uses SHOW TABLES + DESCRIBE EXTENDED (v2) as the primary method "
-        "for listing relations, which is compatible with Iceberg v2 tables. Falls back to "
-        "SHOW TABLE EXTENDED (v1) on failure. Disable for legacy Spark catalogs that do not "
-        "support v2 table listing."
+        "When enabled, dbt prefers SHOW TABLES + DESCRIBE EXTENDED (v2) for regular relation "
+        "listing, unless eligible fast listing is enabled. V2 falls back to SHOW TABLE "
+        "EXTENDED (v1) for recognized unsupported-operation errors. Disable to prefer v1 "
+        "for legacy Spark catalogs; table-only listing retains its separate behavior."
     ),
 }
 
@@ -565,7 +565,8 @@ class SparkAdapter(SQLAdapter):
         per-table DESCRIBE when iceberg_listing_fast and use_v2_relation_listing are enabled.
 
         By default (use_v2_relation_listing=True), uses SHOW TABLES + DESCRIBE EXTENDED (v2)
-        which works with Iceberg v2 tables. Falls back to SHOW TABLE EXTENDED (v1) on failure.
+        which works with Iceberg v2 tables. Falls back to SHOW TABLE EXTENDED (v1) for
+        recognized unsupported-operation errors.
 
         When use_v2_relation_listing is disabled, uses SHOW TABLE EXTENDED (v1) first and falls
         back to v2 when encountering the 'not supported for v2 tables' error.

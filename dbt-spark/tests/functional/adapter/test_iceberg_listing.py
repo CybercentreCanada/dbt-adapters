@@ -3,6 +3,7 @@ import os
 import pytest
 
 from dbt.adapters.spark.connections import SparkConnectionMethod
+from dbt.adapters.spark.session import get_spark_session
 
 
 # CCCS opt in only with a session catalog supporting persistent Iceberg views.
@@ -13,6 +14,51 @@ pytestmark = pytest.mark.skipif(
 
 
 class TestIcebergListing:
+    @pytest.mark.parametrize("absent_catalog", [False, True])
+    def test_listing_preserves_quoted_identity_and_policies(self, project, absent_catalog):
+        adapter = project.adapter
+        if adapter.config.credentials.method != SparkConnectionMethod.SESSION:
+            pytest.skip("Requires a session connection")
+        spark = get_spark_session(adapter.config.credentials.server_side_parameters)
+        if absent_catalog and spark.catalog.currentCatalog() != project.database:
+            pytest.skip("Absent-catalog case requires the project catalog to be current")
+        schema = (
+            adapter.Relation.create(
+                database=None if absent_catalog else project.database,
+                schema=project.test_schema,
+            )
+            .quote(identifier=True)
+            .include(identifier=False)
+        )
+        table = (
+            adapter.Relation.create(database=project.database, schema=project.test_schema)
+            .quote(identifier=True)
+            .incorporate(path={"identifier": "listing.quoted"})
+        )
+        with adapter.connection_named("quoted_iceberg_listing"):
+            if not adapter._catalog_is_iceberg_only(schema.database):
+                pytest.skip("Requires an Iceberg SparkCatalog")
+            adapter.execute(f"create table {table} using iceberg as select 1 as id")
+            try:
+                regular = adapter._list_relations_v2_first({"schema_relation": schema}, schema)
+                fast = adapter._list_relations_fast(schema)
+                for relations in (regular, fast):
+                    matching = [r for r in relations if r.identifier == "listing.quoted"]
+                    assert len(matching) == 1
+                    relation = matching[0]
+                    assert (relation.database, relation.schema, relation.type) == (
+                        schema.database,
+                        schema.schema,
+                        "table",
+                    )
+                    assert relation.quote_policy == schema.quote_policy
+                    assert relation.include_policy.database == schema.include_policy.database
+                    assert relation.include_policy.schema == schema.include_policy.schema
+                    assert relation.include_policy.identifier
+                    assert "`listing.quoted`" in relation.render()
+            finally:
+                adapter.execute(f"drop table {table}")
+
     def test_fast_listing_matches_regular_listing(self, project):
         adapter = project.adapter
         if adapter.config.credentials.method != SparkConnectionMethod.SESSION:

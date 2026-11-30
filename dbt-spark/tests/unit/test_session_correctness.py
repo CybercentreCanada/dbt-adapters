@@ -272,6 +272,115 @@ def test_empty_describe_is_not_a_fabricated_table(adapter, monkeypatch):
         adapter._get_relation_information_using_describe(("analytics", "orders", False), schema)
 
 
+@pytest.mark.parametrize("message", ["NOT SUPPORTED by catalog", "[UNSUPPORTED_FEATURE] listing"])
+def test_v2_unsupported_falls_back_once_and_logs(adapter, monkeypatch, message):
+    schema = SparkRelation.create(schema="analytics")
+    v2 = Mock(side_effect=DbtRuntimeError(message))
+    v1 = Mock(return_value=[])
+    build = Mock(return_value=[])
+    debug = Mock()
+    monkeypatch.setattr(adapter, "_list_relations_using_describe", v2)
+    monkeypatch.setattr(adapter, "execute_macro", v1)
+    monkeypatch.setattr(adapter, "_build_spark_relation_list", build)
+    monkeypatch.setattr("dbt.adapters.spark.impl.logger.debug", debug)
+
+    assert adapter._list_relations_v2_first({"schema_relation": schema}, schema) == []
+    v2.assert_called_once()
+    v1.assert_called_once_with(LIST_RELATIONS_MACRO_NAME, kwargs={"schema_relation": schema})
+    build.assert_called_once()
+    debug.assert_called_once()
+    assert "falling back" in debug.call_args.args[0]
+
+
+@pytest.mark.parametrize("message", ["[unsupported_feature] listing", "Permission denied"])
+def test_v2_unrecognized_error_does_not_fall_back(adapter, monkeypatch, message):
+    schema = SparkRelation.create(schema="analytics")
+    error = DbtRuntimeError(message)
+    monkeypatch.setattr(adapter, "_list_relations_using_describe", Mock(side_effect=error))
+    v1 = Mock()
+    monkeypatch.setattr(adapter, "execute_macro", v1)
+
+    with pytest.raises(DbtRuntimeError) as raised:
+        adapter._list_relations_v2_first({"schema_relation": schema}, schema)
+    assert raised.value is error
+    v1.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "message,falls_back",
+    [
+        ("error: SHOW TABLE EXTENDED is not supported for v2 tables", True),
+        ("show table extended is not supported for v2 tables", False),
+        ("Permission denied", False),
+    ],
+)
+def test_v1_fallback_requires_specific_message(adapter, monkeypatch, message, falls_back):
+    schema = SparkRelation.create(schema="analytics")
+    error = DbtRuntimeError(message)
+    v1 = Mock(side_effect=error)
+    v2 = Mock(return_value=[])
+    monkeypatch.setattr(adapter, "execute_macro", v1)
+    monkeypatch.setattr(adapter, "_list_relations_using_describe", v2)
+
+    if falls_back:
+        assert adapter._list_relations_v1_first({"schema_relation": schema}, schema) == []
+        v2.assert_called_once_with({"schema_relation": schema}, schema)
+    else:
+        with pytest.raises(DbtRuntimeError) as raised:
+            adapter._list_relations_v1_first({"schema_relation": schema}, schema)
+        assert raised.value is error
+        v2.assert_not_called()
+    v1.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "path,message,returns_empty",
+    [
+        ("fast", "[SCHEMA_NOT_FOUND]", True),
+        ("fast", "[TABLE_OR_VIEW_NOT_FOUND]", False),
+        ("v1_fallback", "[SCHEMA_NOT_FOUND]", True),
+        ("v1_fallback", "[TABLE_OR_VIEW_NOT_FOUND]", False),
+        ("table_only", "[SCHEMA_NOT_FOUND]", False),
+        ("table_only", "[TABLE_OR_VIEW_NOT_FOUND]", False),
+    ],
+)
+def test_listing_boundary_missing_object_handling(
+    adapter, monkeypatch, path, message, returns_empty
+):
+    schema = SparkRelation.create(schema="analytics")
+    error = DbtRuntimeError(message)
+    if path == "fast":
+        monkeypatch.setattr(adapter, "execute", Mock(side_effect=error))
+    elif path == "v1_fallback":
+        monkeypatch.setattr(
+            adapter,
+            "execute_macro",
+            Mock(
+                side_effect=DbtRuntimeError("SHOW TABLE EXTENDED is not supported for v2 tables")
+            ),
+        )
+        monkeypatch.setattr(adapter, "_list_relations_using_describe", Mock(side_effect=error))
+    else:
+        adapter._behavior = SimpleNamespace(
+            spark_table_only=True, use_v2_relation_listing=False, iceberg_listing_fast=True
+        )
+        monkeypatch.setattr(adapter, "_list_relations_using_describe", Mock(side_effect=error))
+
+    def listing():
+        if path == "fast":
+            return adapter._list_relations_fast(schema)
+        if path == "v1_fallback":
+            return adapter._list_relations_v1_first({"schema_relation": schema}, schema)
+        return adapter.list_relations_without_caching(schema)
+
+    if returns_empty:
+        assert listing() == []
+    else:
+        with pytest.raises(DbtRuntimeError) as raised:
+            listing()
+        assert raised.value is error
+
+
 @pytest.mark.parametrize("case_sensitive", [False, True])
 def test_partition_check_uses_live_session_case_sensitivity(adapter, monkeypatch, case_sensitive):
     adapter.config = SimpleNamespace(
