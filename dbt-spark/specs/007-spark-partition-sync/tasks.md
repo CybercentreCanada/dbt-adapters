@@ -1,125 +1,212 @@
 # Tasks: Spark Partition Sync Check
 
-**Input**: Design documents from `dbt-spark/specs/007-spark-partition-sync/`
+**Input**: Design documents from
+`dbt-spark/specs/007-spark-partition-sync/`
 
-**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/,
+quickstart.md
 
-**Organization**: Tasks are grouped by user story to enable independent
-implementation and test validation of each story.
+**Organization**: Tasks are grouped by user story so each story can be
+validated and corrected independently.
 
 ## Phase 1: Setup
 
-**Purpose**: Confirm the existing feature surface and baseline test environment
+**Purpose**: Confirm the baseline and task-local validation environment.
 
-- [X] T001 Verify the active feature artifacts and existing implementation references in `dbt-spark/specs/007-spark-partition-sync/`
-- [X] T002 Confirm the dbt-spark hatch unit-test environment is available from `dbt-spark/`
-- [X] T003 [P] Review existing partition and behavior-flags tests in `dbt-spark/tests/unit/test_partition_sync.py`, `dbt-spark/tests/unit/test_session_correctness.py`, and `dbt-spark/tests/unit/test_streaming_materialization.py`
+- [X] T001 Confirm the active feature contract and scope in
+  `dbt-spark/specs/007-spark-partition-sync/spec.md`
+- [X] T002 Confirm the existing implementation surfaces match
+  `dbt-spark/specs/007-spark-partition-sync/plan.md` in
+  `dbt-spark/src/dbt/adapters/spark/impl.py` and
+  `dbt-spark/src/dbt/include/spark/macros/materializations/`
+- [X] T003 Verify the focused Hatch validation command from
+  `dbt-spark/specs/007-spark-partition-sync/quickstart.md` is available in
+  `dbt-spark/hatch.toml`
 
 ---
 
 ## Phase 2: Foundational
 
-**Purpose**: Establish shared contract coverage that every user story depends on
+**Purpose**: Establish shared regression coverage required by every user story.
 
-**CRITICAL**: Complete this phase before story-specific implementation changes
+**CRITICAL**: Complete this phase before story-specific corrective work.
 
-- [X] T004 [P] Add baseline flag-registration tests for `check_partition_sync` and `check_partition_sync_raises` defaults in `dbt-spark/tests/unit/test_session_correctness.py`
-- [X] T005 [P] Add baseline metadata-shape tests for exact-one-row and exact-one-DDL-column results in `dbt-spark/tests/unit/test_partition_sync.py`
-- [X] T006 [P] Add baseline invalid-configuration and malformed-DDL tests for warning mode in `dbt-spark/tests/unit/test_partition_sync.py`
+- [X] T004 [P] Verify registration and defaults for
+  `Partition Sync Check.detection_enabled` and
+  `Partition Sync Check.raise_on_drift` from
+  `dbt-spark/specs/007-spark-partition-sync/data-model.md` in
+  `dbt-spark/src/dbt/adapters/spark/impl.py`
+- [X] T005 [P] Verify the metadata result enforces exactly one row, one column,
+  and one non-empty DDL string in
+  `dbt-spark/src/dbt/adapters/spark/relation_configs/partitions.py`
+- [X] T006 [P] Verify invalid configuration and malformed DDL remain explicit
+  runtime errors in warning mode in
+  `dbt-spark/tests/unit/test_session_correctness.py`
 
-**Checkpoint**: Shared flag, metadata, and error contracts are defined
+**Checkpoint**: Shared flag, metadata, and error contracts are established.
 
 ---
 
-## Phase 3: User Story 1 - Detect Existing Iceberg Partition Drift (Priority: P1) MVP
+## Phase 3: User Story 1 - Detect Existing Iceberg Partition Drift (Priority: P1)
 
-**Goal**: Verify enabled Iceberg checks compare ordered normalized specifications
-and expose drift or equivalence without changing the target.
+**Goal**: Compare ordered normalized desired and existing partition
+specifications for eligible existing Iceberg targets.
 
-**Independent Test**: Run equivalent, drifted, unpartitioned, malformed, and
-case-sensitivity partition-sync unit cases through `test_partition_sync.py` and
-`test_session_correctness.py`.
+**Independent Test**: Run
+`dbt-spark/tests/unit/test_partition_sync.py` and
+`dbt-spark/tests/unit/test_session_correctness.py` for equivalent, drifted,
+unpartitioned, malformed, and case-sensitive cases.
 
 ### Tests for User Story 1
 
-- [X] T007 [P] [US1] Add equivalent quoting and whitespace cases for `Partition Sync Check.file_format`, `Partition Sync Check.partition_by`, and `Partition Specification.partition_columns` in `dbt-spark/tests/unit/test_partition_sync.py`, citing `data-model.md` entities
-- [X] T008 [P] [US1] Add drift cases for ordered expressions, transform widths, and quoted identifiers in `dbt-spark/tests/unit/test_partition_sync.py`
-- [X] T009 [P] [US1] Add unpartitioned-table and empty-config equivalence cases in `dbt-spark/tests/unit/test_partition_sync.py`
-- [X] T010 [P] [US1] Add live session case-sensitivity parity tests in `dbt-spark/tests/unit/test_session_correctness.py`
+- [X] T007 [P] [US1] Add or update equivalent whitespace and quoting coverage
+  for `Partition Sync Check.partition_by` and
+  `Partition Specification.partition_columns` from
+  `dbt-spark/specs/007-spark-partition-sync/data-model.md` in
+  `dbt-spark/tests/unit/test_partition_sync.py`
+- [X] T008 [US1] Add or update drift coverage for expression order,
+  transform widths, and quoted identifier boundaries in
+  `dbt-spark/tests/unit/test_partition_sync.py`
+- [X] T009 [US1] Add or update unpartitioned-table and null or empty
+  `Partition Sync Check.partition_by` equivalence coverage in
+  `dbt-spark/tests/unit/test_partition_sync.py`
+- [X] T010 [P] [US1] Add or update live session case-sensitivity coverage for
+  `Partition Specification.partition_columns` in
+  `dbt-spark/tests/unit/test_session_correctness.py`
+- [X] T011 [US1] Add or update explicit malformed-DDL, unsupported-expression,
+  and invalid metadata-shape coverage in
+  `dbt-spark/tests/unit/test_partition_sync.py`
 
 ### Implementation for User Story 1
 
-- [X] T011 [US1] Update the Iceberg partition parser or adapter method if tests expose contract gaps in `dbt-spark/src/dbt/adapters/spark/relation_configs/partitions.py` and `dbt-spark/src/dbt/adapters/spark/impl.py`
-- [X] T012 [US1] Ensure `Partition Sync Check.relation`, `Partition Sync Check.file_format`, and `Partition Sync Check.partition_by` are validated before metadata comparison per `dbt-spark/specs/007-spark-partition-sync/data-model.md`
-- [X] T013 [US1] Ensure enabled checks validate `Partition Specification.partition_columns` order and preserve valid unpartitioned empty lists per `dbt-spark/specs/007-spark-partition-sync/data-model.md`
-- [X] T014 [US1] Ensure metadata and configuration failures remain explicit runtime errors and do not mutate partition state in `dbt-spark/src/dbt/adapters/spark/impl.py`
+- [X] T012 [US1] Implement any gaps in shared normalization for
+  `Partition Sync Check.partition_by` and
+  `Partition Specification.partition_columns` from
+  `dbt-spark/specs/007-spark-partition-sync/data-model.md` in
+  `dbt-spark/src/dbt/adapters/spark/relation_configs/partitions.py`
+- [X] T013 [US1] Ensure `Partition Sync Check.relation`,
+  `Partition Sync Check.file_format`, and `Partition Sync Check.partition_by`
+  follow their canonical constraints from
+  `dbt-spark/specs/007-spark-partition-sync/data-model.md` in
+  `dbt-spark/src/dbt/adapters/spark/impl.py`
+- [X] T014 [US1] Ensure enabled checks normalize then compare ordered
+  specifications without mutating the target in
+  `dbt-spark/src/dbt/adapters/spark/impl.py`
+- [X] T015 [US1] Run the User Story 1 focused tests and correct only exposed
+  contract gaps in `dbt-spark/tests/unit/test_partition_sync.py` and
+  `dbt-spark/tests/unit/test_session_correctness.py`
 
-**Checkpoint**: User Story 1 independently detects equivalent and drifted
-partition specifications
+**Checkpoint**: Equivalent and drifted partition specifications are independently
+detectable without target mutation.
 
 ---
 
 ## Phase 4: User Story 2 - Choose Advisory or Blocking Drift Handling (Priority: P2)
 
-**Goal**: Separate opt-in detection from warning or blocking drift handling.
+**Goal**: Keep detection opt-in and independently select warning or blocking
+behavior after drift is found.
 
-**Independent Test**: Invoke the same drift case with the raising flag false and
-true and verify warning continuation versus explicit runtime failure with both
-specifications.
+**Independent Test**: Exercise the same drift in warning and raising modes and
+verify continuation versus explicit failure with complete diagnostics.
 
 ### Tests for User Story 2
 
-- [X] T015 [P] [US2] Add warning-mode drift tests that assert `Drift Diagnostic.relation`, `Drift Diagnostic.desired partition specification`, and `Drift Diagnostic.existing partition specification` are included in `dbt-spark/tests/unit/test_session_correctness.py`, citing `data-model.md`
-- [X] T016 [P] [US2] Add raising-mode drift tests that assert `DbtRuntimeError` includes all three drift-diagnostic fields in `dbt-spark/tests/unit/test_session_correctness.py`
-- [X] T017 [P] [US2] Add disabled-detection tests proving no metadata call or normalization occurs even when raising is true in `dbt-spark/tests/unit/test_session_correctness.py`
+- [X] T016 [P] [US2] Add or update warning-mode assertions for the required
+  Drift Diagnostic fields from
+  `dbt-spark/specs/007-spark-partition-sync/data-model.md` in
+  `dbt-spark/tests/unit/test_session_correctness.py`
+- [X] T017 [US2] Add or update raising-mode assertions that the diagnostic
+  names the relation and both specifications in
+  `dbt-spark/tests/unit/test_session_correctness.py`
+- [X] T018 [US2] Add or update disabled-detection coverage proving no
+  metadata read or normalization occurs even when
+  `Partition Sync Check.raise_on_drift` is true in
+  `dbt-spark/tests/unit/test_session_correctness.py`
 
 ### Implementation for User Story 2
 
-- [X] T018 [US2] Preserve the default-false behavior flags and raising behavior in `dbt-spark/src/dbt/adapters/spark/impl.py`
-- [X] T019 [US2] Ensure `Partition Sync Check.detection_enabled` gates metadata and normalization before reading `Partition Sync Check.raise_on_drift` per `dbt-spark/specs/007-spark-partition-sync/data-model.md`
-- [X] T020 [US2] Update drift diagnostic rendering to include `Drift Diagnostic.relation`, desired partitions, and existing partitions in `dbt-spark/src/dbt/adapters/spark/impl.py`
+- [X] T019 [US2] Ensure `Partition Sync Check.detection_enabled` gates all
+  metadata and normalization work according to
+  `dbt-spark/specs/007-spark-partition-sync/data-model.md` in
+  `dbt-spark/src/dbt/adapters/spark/impl.py`
+- [X] T020 [US2] Implement warning continuation and raising failure according to
+  `Partition Sync Check.raise_on_drift` in
+  `dbt-spark/src/dbt/adapters/spark/impl.py`
+- [X] T021 [US2] Ensure the drift diagnostic implements
+  `Drift Diagnostic.Relation`,
+  `Drift Diagnostic.Desired partition specification`, and
+  `Drift Diagnostic.Existing partition specification` from
+  `dbt-spark/specs/007-spark-partition-sync/data-model.md` in
+  `dbt-spark/src/dbt/adapters/spark/impl.py`
+- [X] T022 [US2] Run the User Story 2 focused tests and correct only exposed
+  behavior gaps in `dbt-spark/tests/unit/test_session_correctness.py`
 
-**Checkpoint**: User Stories 1 and 2 independently support equivalent, advisory,
-and blocking outcomes
+**Checkpoint**: Advisory and blocking modes are independently testable without
+changing detection eligibility.
 
 ---
 
-## Phase 5: User Story 3 - Preserve Incremental and Streaming Call-Site Behavior (Priority: P3)
+## Phase 5: User Story 3 - Preserve Incremental and Streaming Behavior (Priority: P3)
 
-**Goal**: Restrict checks to existing Iceberg targets and preserve microbatch and
-streaming execution guards.
+**Goal**: Evaluate only eligible existing targets while preserving microbatch
+and active streaming-query boundaries.
 
-**Independent Test**: Run macro source tests and materialization fixtures for
-new, existing, non-Iceberg, null-format, incremental, microbatch, and streaming
-targets.
+**Independent Test**: Exercise new, existing, Iceberg, non-Iceberg, null-format,
+microbatch, and active-streaming call paths in the macro fixtures.
 
 ### Tests for User Story 3
 
-- [X] T021 [P] [US3] Add or update incremental existing-target guard tests in `dbt-spark/tests/unit/test_microbatch_macros.py`
-- [X] T022 [P] [US3] Add or update streaming existing-target and no-active-query-stop tests in `dbt-spark/tests/unit/test_streaming_materialization.py`
-- [X] T023 [P] [US3] Add raw-format tests proving null and non-Iceberg values bypass metadata in `dbt-spark/tests/unit/test_session_correctness.py`
+- [X] T023 [P] [US3] Add or update incremental existing-target and once-per-target
+  microbatch guard coverage in
+  `dbt-spark/tests/unit/test_microbatch_macros.py`
+- [X] T024 [P] [US3] Add or update streaming existing-target timing and
+  active-query preservation coverage in
+  `dbt-spark/tests/unit/test_streaming_materialization.py`
+- [X] T025 [P] [US3] Add or update null and non-Iceberg
+  `Partition Sync Check.file_format` bypass coverage in
+  `dbt-spark/tests/unit/test_session_correctness.py`
 
 ### Implementation for User Story 3
 
-- [X] T024 [US3] Preserve existing-target-only incremental checks and once-per-target microbatch claiming in `dbt-spark/src/dbt/include/spark/macros/materializations/incremental/incremental.sql`
-- [X] T025 [US3] Change streaming format resolution to pass `config.get('file_format')` instead of replacing null values with the Iceberg default in `dbt-spark/src/dbt/include/spark/macros/materializations/streaming.sql`
-- [X] T026 [US3] Preserve existing-target streaming checks and ensure drift never stops an active query in `dbt-spark/src/dbt/include/spark/macros/materializations/streaming.sql`
-- [X] T027 [US3] Ensure no caller changes partition specifications or newly created or replaced targets in `dbt-spark/src/dbt/include/spark/macros/materializations/incremental/incremental.sql` and `dbt-spark/src/dbt/include/spark/macros/materializations/streaming.sql`
+- [X] T026 [US3] Preserve existing-target-only incremental calls and the
+  microbatch metadata claim guard in
+  `dbt-spark/src/dbt/include/spark/macros/materializations/incremental/incremental.sql`
+- [X] T027 [US3] Pass the raw configured format to the adapter and do not infer
+  Iceberg from a missing value in
+  `dbt-spark/src/dbt/include/spark/macros/materializations/streaming.sql`
+- [X] T028 [US3] Ensure the streaming check runs before query reuse or start and
+  never stops an active query on drift in
+  `dbt-spark/src/dbt/include/spark/macros/materializations/streaming.sql`
+- [X] T029 [US3] Ensure neither incremental nor streaming callers evolve, repair,
+  recreate, or replace partition specifications in
+  `dbt-spark/src/dbt/include/spark/macros/materializations/incremental/incremental.sql`
+  and `dbt-spark/src/dbt/include/spark/macros/materializations/streaming.sql`
+- [X] T030 [US3] Run the User Story 3 focused tests and correct only exposed
+  call-site gaps in `dbt-spark/tests/unit/test_microbatch_macros.py` and
+  `dbt-spark/tests/unit/test_streaming_materialization.py`
 
-**Checkpoint**: All three stories are independently testable and existing-target
-guards remain intact
+**Checkpoint**: All call-site guards and exclusions are independently
+verifiable.
 
 ---
 
 ## Phase 6: Polish and Cross-Cutting Concerns
 
-**Purpose**: Complete repository-facing validation and documentation
+**Purpose**: Complete repository-facing validation and final consistency review.
 
-- [X] T028 [P] Update or confirm changelog coverage for the user-facing behavior flag in the dbt-spark changelog workflow
-- [X] T029 [P] Re-run focused unit validation using `dbt-spark/specs/007-spark-partition-sync/quickstart.md`
-- [X] T030 Run dbt-spark code quality checks and fix only issues caused by this feature
-- [X] T031 [P] Run local Spark/Iceberg functional metadata validation from `dbt-spark/tests/functional/adapter/test_metadata_session.py` if a configured test profile is available
-- [X] T032 Review all changed files against the contract in `dbt-spark/specs/007-spark-partition-sync/contracts/check-partition-sync.md`
+- [X] T031 [P] Run the complete focused unit command in
+  `dbt-spark/specs/007-spark-partition-sync/quickstart.md` from `dbt-spark/`
+- [X] T032 Run local Spark/Iceberg metadata validation with the
+  `local-spark-iceberg` environment described in
+  `dbt-spark/specs/007-spark-partition-sync/quickstart.md`, or record it as not
+  run with the missing prerequisite
+- [X] T033 Run `hatch run code-quality` in `dbt-spark/` and fix only issues caused
+  by this feature
+- [X] T034 [P] Review implementation and tests against
+  `dbt-spark/specs/007-spark-partition-sync/contracts/check-partition-sync.md`
+- [X] T035 [P] Confirm user-facing change documentation uses the dbt-spark
+  Changie workflow configured by `dbt-spark/.changie.yaml`, including
+  `changie new` when an entry is required
 
 ---
 
@@ -127,28 +214,29 @@ guards remain intact
 
 ### Phase Dependencies
 
-- **Phase 1 Setup**: No dependencies.
-- **Phase 2 Foundational**: Depends on Phase 1; blocks all user stories.
-- **Phase 3 User Story 1**: Depends on Phase 2; MVP scope.
-- **Phase 4 User Story 2**: Depends on Phase 2; shares the adapter check but is
-  independently testable.
-- **Phase 5 User Story 3**: Depends on Phase 2; integrates existing macro call
-  paths.
-- **Phase 6 Polish**: Depends on all implementation phases.
+- **Setup (Phase 1)**: No dependencies; starts immediately.
+- **Foundational (Phase 2)**: Depends on Setup and blocks all user stories.
+- **User Story 1 (Phase 3)**: Depends on Phase 2 and is the MVP.
+- **User Story 2 (Phase 4)**: Depends on Phase 2 and may validate shared drift
+  output after US1.
+- **User Story 3 (Phase 5)**: Depends on Phase 2 and can proceed independently of
+  US2 after shared checks are stable.
+- **Polish (Phase 6)**: Depends on every desired story being complete.
 
 ### User Story Dependencies
 
-- **US1**: Independent after foundational work.
-- **US2**: Independent from US1, but uses the shared drift result.
-- **US3**: Independent call-site work; it should not alter US1 or US2 behavior.
+- **US1**: No dependency on US2 or US3 after Phase 2.
+- **US2**: Uses the US1 comparison result but remains independently testable.
+- **US3**: Uses the adapter check contract while remaining independently
+  testable through call-site fixtures.
 
 ### Parallel Opportunities
 
-- T003, T004, T005, and T006 can run in parallel across test files.
-- US1 test tasks T007-T010 can run in parallel.
-- US2 test tasks T015-T017 can run in parallel.
-- US3 test tasks T021-T023 can run in parallel.
-- Polish tasks T028, T029, and T031 can run in parallel where environments allow.
+- T004-T006 can run across separate implementation and test files.
+- US1 test T007 and T010 can run in parallel before implementation corrections.
+- US2 test tasks T016-T018 run sequentially because they edit the same file.
+- US3 tests T023-T025 can run in parallel.
+- T031, T034, and T035 can run in parallel when they do not contend for files.
 
 ---
 
@@ -159,28 +247,31 @@ hatch run unit-tests -- tests/unit/test_partition_sync.py
 hatch run unit-tests -- tests/unit/test_session_correctness.py
 ```
 
----
-
 ## Implementation Strategy
 
 ### MVP First
 
-1. Complete Phases 1 and 2.
-2. Complete Phase 3, User Story 1.
-3. Validate equivalent, drifted, unpartitioned, malformed, and case-sensitive cases.
-4. Stop as an MVP when US1 passes independently.
+1. Complete Setup and Foundational phases.
+2. Complete User Story 1.
+3. Validate equivalent, drifted, unpartitioned, malformed, and case-sensitive
+   cases independently.
+4. Stop at the US1 checkpoint if only the core detection MVP is required.
 
 ### Incremental Delivery
 
-1. Add User Story 2 warning and raising behavior.
-2. Add User Story 3 incremental and streaming guard coverage.
-3. Complete cross-cutting validation and changelog updates.
-
----
+1. Deliver US1 drift detection.
+2. Add US2 advisory and blocking handling.
+3. Add US3 incremental and streaming call-site preservation.
+4. Complete focused, functional, and code-quality validation.
 
 ## Notes
 
-- [P] tasks affect different files or are independent test additions.
-- [USx] labels appear only in user-story phases.
-- The existing implementation is largely present; tasks focus on regression
-  coverage and any contract gaps exposed by tests.
+- Every constrained field is implemented from
+  `dbt-spark/specs/007-spark-partition-sync/data-model.md`.
+- `[P]` means different files or non-conflicting work.
+- `[US1]`, `[US2]`, and `[US3]` appear only in their user-story phases.
+- If functional prerequisites are unavailable, record validation as not run;
+  unit tests do not substitute for the functional result.
+- T032 was attempted on 2026-11-30 but could not start because the local Iceberg
+  REST service at `127.0.0.1:8181` was unavailable. The functional result is
+  recorded as not run; focused unit validation and code quality passed.

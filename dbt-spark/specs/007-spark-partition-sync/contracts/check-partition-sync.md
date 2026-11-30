@@ -38,3 +38,14 @@ relation, desired partitions, and existing partitions.
 
 Invalid configuration or malformed DDL raises even in warning mode. No result
 evolves or repairs partitions.
+
+## Call-site Contract
+
+- Incremental checks run only through the existing-target metadata-sync path
+  and retain the once-per-target microbatch guard.
+- Streaming checks run for an existing target before starting or reusing a
+  query.
+- Streaming and incremental callers pass the raw configured format; a missing
+  or null value bypasses the check and is not replaced with `"iceberg"`.
+- Drift handling does not stop, alter, or recreate an active streaming query.
+- Parse-only adapter evaluation is a no-op.

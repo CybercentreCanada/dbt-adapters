@@ -1,6 +1,6 @@
 # Implementation Plan: Spark Partition Sync Check
 
-**Branch**: `007-spark-partition-sync` | **Date**: 2026-11-27 | **Spec**: [spec.md](spec.md)
+**Branch**: `007-spark-partition-sync` | **Date**: 2026-11-30 | **Spec**: [spec.md](spec.md)
 
 ## Summary
 
@@ -29,7 +29,8 @@ Spark dialect, Agate metadata results
 reads; eligible checks fetch table DDL once
 
 **Constraints**: Preserve existing public interfaces and target guards; do not
-evolve or repair partition specifications
+evolve or repair partition specifications; do not infer Iceberg from a missing
+raw format; do not stop active streaming queries on drift
 
 **Scale/Scope**: One adapter method, incremental and streaming call sites,
 shared partition normalization, unit and functional coverage
@@ -48,6 +49,14 @@ principles. Repository guidance applies:
 - Run targeted unit tests and code quality checks for affected modules.
 
 No unresolved constitution violations are identified.
+
+### Post-design re-evaluation
+
+Phase 1 design remains within the existing adapter and macro surfaces, introduces
+no new service or persistence model, and keeps all user-visible behavior defined
+by the specification. The explicit exclusions prevent scope creep into
+partition evolution, default-format inference, or active-query lifecycle changes.
+No constitution or repository-guidance violations are identified.
 
 ## Project Structure
 

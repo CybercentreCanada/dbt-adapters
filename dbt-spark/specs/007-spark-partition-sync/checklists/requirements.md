@@ -2,6 +2,7 @@
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-11-27
+**Last validated**: 2026-11-30
 **Feature**: [spec.md](../spec.md)
 
 ## Content Quality
@@ -33,3 +34,5 @@
 
 - The specification defines the existing detection contract and deliberately
   excludes partition evolution, automatic repair, and default-format inference.
+- Revalidated against [the source design](../../spec-design-spark-flag-check-partition-sync.md)
+  on 2026-11-30; all required checklist items pass without clarification.

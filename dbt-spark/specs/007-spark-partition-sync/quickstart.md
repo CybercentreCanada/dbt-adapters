@@ -29,7 +29,10 @@ Run the metadata functional tests only when a configured local Spark profile is
 available:
 
 ```bash
-hatch run integration-tests -- tests/functional/adapter/test_metadata_session.py
+hatch run local-spark-iceberg:adapter-tests -- tests/functional/adapter/test_metadata_session.py
 ```
 
-Functional coverage must use isolated schemas and existing fixture cleanup.
+Functional coverage must use the `local_spark_iceberg` profile, isolated schemas,
+and existing fixture cleanup. If the local Spark/Iceberg prerequisites are not
+available, record functional validation as not run rather than substituting the
+unit-only result.

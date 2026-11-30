@@ -200,3 +200,14 @@ comparison behavior follows the target and format guards.
   repair are outside this feature.
 - Existing shared partition correctness specifications remain the source of
   normalization semantics.
+
+## Out of Scope and Limitations
+
+- **OS-001**: Evolving, repairing, or recreating an existing table's partition
+  specification is excluded. This feature detects drift and reports it only.
+- **OS-002**: Inferring Iceberg when the raw configured format is missing or
+  null is excluded. A missing raw format bypasses the partition sync check even
+  when table creation otherwise defaults to Iceberg.
+- **OS-003**: Stopping or altering an already active streaming query in response
+  to partition drift is excluded. The check remains observational at the
+  existing-target call boundary.
