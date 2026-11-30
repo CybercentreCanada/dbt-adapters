@@ -124,6 +124,7 @@ def _render_stream_table(
     tblproperties: dict[str, str] | None = None,
     read_stream_options: dict[str, str] | None = None,
     target_exists: bool = False,
+    require_location_root: bool = False,
     config_overrides: dict | None = None,
     env_values: dict | None = None,
     compiled_code_override: str | None = None,
@@ -141,6 +142,17 @@ def _render_stream_table(
     render_config.update(config_overrides or {})
     environment = Environment(extensions=["jinja2.ext.do"])
     template = environment.from_string(_jinja_source())
+
+    def python_location_clause():
+        if location_root is None:
+            if require_location_root:
+                raise _CompilerError("location_root is required")
+            return ""
+        return (
+            'target_location = "' + location_root + '/stream"\n'
+            'writer = writer.tableProperty("location", target_location)'
+        )
+
     template.globals.update(
         {
             "config": type(
@@ -171,12 +183,7 @@ def _render_stream_table(
                 if partition_by == ["days(ingest_loaded_by)"]
                 else ""
             ),
-            "python__location_clause": lambda: (
-                'target_location = "' + location_root + '/stream"\n'
-                'writer = writer.tableProperty("location", target_location)'
-                if location_root
-                else ""
-            ),
+            "python__location_clause": python_location_clause,
             "python__tblproperties_clause": lambda: (
                 '  writer = writer.tableProperty("owner", "analytics")'
                 if tblproperties == {"owner": "analytics"}
@@ -303,6 +310,7 @@ def test_missing_target_is_created_with_schema_before_start(macro_name):
     spark.readStream.table.return_value = df
     spark.sql.return_value = df
     target_writer = spark.createDataFrame.return_value.writeTo.return_value.using.return_value
+    target_writer.tableProperty.return_value = target_writer
     events = mock.Mock()
     events.attach_mock(target_writer, "target")
     events.attach_mock(df.writeStream, "stream")
@@ -316,7 +324,11 @@ def test_missing_target_is_created_with_schema_before_start(macro_name):
     )
     with mock.patch.dict(sys.modules, {"pyspark": pyspark, "pyspark.sql": pyspark.sql}):
         exec(
-            compile(_render_stream_table(macro_name), f"{macro_name}.py", "exec"),
+            compile(
+                _render_stream_table(macro_name, location_root="/mnt/root"),
+                f"{macro_name}.py",
+                "exec",
+            ),
             {"spark": spark, "dbtObj": mock.Mock()},
         )
     spark.createDataFrame.assert_called_once_with([], df.schema)
@@ -324,6 +336,7 @@ def test_missing_target_is_created_with_schema_before_start(macro_name):
     spark.createDataFrame.return_value.writeTo.return_value.using.assert_called_once_with(
         "iceberg"
     )
+    target_writer.tableProperty.assert_called_once_with("location", "/mnt/root/stream")
     assert events.mock_calls.index(mock.call.target.create()) < events.mock_calls.index(
         mock.call.stream.queryName("analytics.stream")
     )
@@ -379,7 +392,10 @@ def test_external_stop_allows_restart_with_same_checkpoint(macro_name):
         sql=SimpleNamespace(dataframe=SimpleNamespace(DataFrame=dataframe_type))
     )
     rendered = _render_stream_table(
-        macro_name, target_exists=True, config_overrides={"checkpoint_basedir": "/checkpoints"}
+        macro_name,
+        location_root="/mnt/root",
+        target_exists=True,
+        config_overrides={"checkpoint_basedir": "/checkpoints"},
     )
     with mock.patch.dict(sys.modules, {"pyspark": pyspark}):
         exec(compile(rendered, "stream.py", "exec"), {"spark": spark, "dbtObj": mock.Mock()})
@@ -391,6 +407,9 @@ def test_external_stop_allows_restart_with_same_checkpoint(macro_name):
         spark.streams.active = []
         exec(compile(rendered, "stream.py", "exec"), {"spark": spark, "dbtObj": mock.Mock()})
     assert writer.toTable.call_count == 2
+    spark.createDataFrame.assert_not_called()
+    target_writer = spark.createDataFrame.return_value.writeTo.return_value.using.return_value
+    target_writer.tableProperty.assert_not_called()
     assert df.writeStream.queryName.return_value.option.call_args_list == [
         mock.call("checkpointLocation", "/checkpoints/analytics.stream"),
         mock.call("checkpointLocation", "/checkpoints/analytics.stream"),
@@ -514,6 +533,12 @@ def test_streaming_materialization_uses_python_location_property(macro_name):
     assert 'writer = writer.tableProperty("location", target_location)' in rendered
     assert 'writer = writer.option("path",' not in rendered
     assert '.split("\'")' not in rendered
+
+
+@pytest.mark.parametrize("macro_name", ["py_stream_table", "sql_stream_table"])
+def test_streaming_materialization_requires_location_for_new_targets(macro_name):
+    with pytest.raises(_CompilerError, match="location_root is required"):
+        _render_stream_table(macro_name, require_location_root=True)
 
 
 @pytest.mark.parametrize("macro_name", ["py_stream_table", "sql_stream_table"])

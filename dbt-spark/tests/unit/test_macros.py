@@ -47,6 +47,36 @@ class TestSparkMacros(unittest.TestCase):
         value = getattr(template.module, name)(temporary, relation, sql)
         return re.sub(r"\s\s+", " ", value)
 
+    def __render_location_clause(
+        self,
+        language,
+        *,
+        root_present=False,
+        location_root=None,
+        require_location_root=False,
+        model_alias="my_table",
+        file_format="iceberg",
+        target_relation=None,
+    ):
+        if root_present:
+            self.config["location_root"] = location_root
+        else:
+            self.config.pop("location_root", None)
+        self.config["file_format"] = file_format
+        self.default_context["adapter"].behavior.require_location_root = require_location_root
+        self.default_context["model"] = {"alias": model_alias}
+
+        def raise_compiler_error(message):
+            raise RuntimeError(message)
+
+        self.default_context["exceptions"].raise_compiler_error.side_effect = raise_compiler_error
+        template = self.__get_template("adapters.sql")
+        if language == "sql":
+            return template.module.spark__location_clause().strip()
+        if language == "python":
+            return template.module.python__location_clause(target_relation).strip()
+        raise ValueError(f"Unsupported location helper language: {language}")
+
     def test_macros_load(self):
         self.jinja_env.get_template("adapters.sql")
 
@@ -288,6 +318,31 @@ class TestSparkMacros(unittest.TestCase):
             "create or replace table my_table using iceberg location '/mnt/root/my_table' as select 1",
         )
 
+    def test_location_clause_preserves_configured_roots_under_both_flag_values(self):
+        roots = {
+            "/mnt/root": "/mnt/root/my_table",
+            "": "/my_table",
+            "/mnt/root/": "/mnt/root//my_table",
+        }
+        for language in ("sql", "python"):
+            for require_location_root in (False, True):
+                for location_root, expected in roots.items():
+                    with self.subTest(
+                        language=language,
+                        require_location_root=require_location_root,
+                        location_root=location_root,
+                    ):
+                        rendered = self.__render_location_clause(
+                            language,
+                            root_present=True,
+                            location_root=location_root,
+                            require_location_root=require_location_root,
+                        )
+                        if language == "sql":
+                            self.assertEqual(rendered, f"location '{expected}'")
+                        else:
+                            self.assertIn(f'target_location = "{expected}"', rendered)
+
     def test_python_location_clause(self):
         template = self.__get_template("adapters.sql")
 
@@ -327,19 +382,162 @@ class TestSparkMacros(unittest.TestCase):
         self.assertEqual(template.module.python__location_clause().strip(), "")
 
     def test_python_location_clause_requires_location_root_when_enabled(self):
-        template = self.__get_template("adapters.sql")
-        self.default_context["model"].alias = "my_table"
+        for root_present in (False, True):
+            with self.subTest(root_present=root_present):
+                with self.assertRaises(RuntimeError) as error:
+                    self.__render_location_clause(
+                        "python",
+                        root_present=root_present,
+                        location_root=None,
+                        require_location_root=True,
+                        model_alias="orders",
+                    )
+
+                self.assertIn("model 'orders'", str(error.exception))
+                self.assertIn("Set location_root in your model config", str(error.exception))
+                self.assertIn("disable the require_location_root flag", str(error.exception))
+
+    def test_sql_location_clause_requires_location_root_when_enabled(self):
+        for root_present in (False, True):
+            with self.subTest(root_present=root_present):
+                with self.assertRaises(RuntimeError) as error:
+                    self.__render_location_clause(
+                        "sql",
+                        root_present=root_present,
+                        location_root=None,
+                        require_location_root=True,
+                        model_alias="orders",
+                    )
+
+                self.assertIn("model 'orders'", str(error.exception))
+                self.assertIn("Set location_root in your model config", str(error.exception))
+                self.assertIn("disable the require_location_root flag", str(error.exception))
+
+    def test_location_clauses_omit_missing_or_null_root_when_disabled(self):
+        for language in ("sql", "python"):
+            for root_present in (False, True):
+                with self.subTest(language=language, root_present=root_present):
+                    rendered = self.__render_location_clause(
+                        language,
+                        root_present=root_present,
+                        location_root=None,
+                        require_location_root=False,
+                    )
+                    self.assertEqual(rendered, "")
+
+    def test_sql_table_and_seed_creation_use_location_helper(self):
+        self.config["file_format"] = "iceberg"
+        self.config["contract"] = SimpleNamespace(enforced=False)
+        self.default_context["model"] = {"alias": "orders"}
         self.default_context["adapter"].behavior.require_location_root = True
 
         def raise_compiler_error(message):
             raise RuntimeError(message)
 
         self.default_context["exceptions"].raise_compiler_error.side_effect = raise_compiler_error
+        adapters = self.__get_template("adapters.sql")
+        self.default_context["adapter"].dispatch.side_effect = (
+            lambda name, *_args, **_kwargs: getattr(adapters.module, f"spark__{name}")
+        )
+        with self.assertRaisesRegex(RuntimeError, "location_root is required"):
+            adapters.module.spark__create_table_as(False, "orders", "select 1")
 
-        with self.assertRaisesRegex(
-            RuntimeError, "location_root is required for model 'my_table'"
-        ):
-            template.module.python__location_clause()
+        temporary = adapters.module.spark__create_table_as(True, "orders", "select 1")
+        self.assertIn("create or replace temporary view orders", temporary)
+        self.assertNotIn("location", temporary)
+
+        self.default_context.update(
+            {
+                "location_clause": lambda: adapters.module.spark__location_clause(),
+                "file_format_clause": lambda: "using iceberg",
+                "partition_cols": lambda **_kwargs: "",
+                "clustered_cols": lambda **_kwargs: "",
+                "comment_clause": lambda: "",
+                "spark__validate_streaming_options_config": lambda *_args: None,
+                "dbt_spark_validate_partition_by": lambda *_args: None,
+                "statement": mock.MagicMock(return_value=mock.MagicMock()),
+                "this": SimpleNamespace(render=lambda: "orders"),
+            }
+        )
+        self.default_context["adapter"].convert_type.return_value = "integer"
+        self.default_context["adapter"].quote_seed_column.side_effect = lambda name, _quote: name
+        seed = self.__get_template("materializations/seed.sql")
+        model = {"config": {"column_types": {}, "quote_columns": False}}
+        agate_table = SimpleNamespace(column_names=["id"])
+        with self.assertRaisesRegex(RuntimeError, "location_root is required"):
+            seed.module.spark__create_csv_table(model, agate_table)
+
+    def test_write_order_uses_location_helper_and_final_python_identifier(self):
+        self.config["contract"] = SimpleNamespace(enforced=False)
+        self.config["location_root"] = "/mnt/root"
+        self.default_context["model"] = {"alias": "orders", "config": {}}
+        self.default_context["adapter"].behavior.require_location_root = True
+
+        def raise_compiler_error(message):
+            raise RuntimeError(message)
+
+        self.default_context["exceptions"].raise_compiler_error.side_effect = raise_compiler_error
+        self.default_context.update(
+            {
+                "file_format_clause": lambda: "",
+                "options_clause": lambda: "",
+                "partition_cols": lambda **_kwargs: "",
+                "clustered_cols": lambda **_kwargs: "",
+                "comment_clause": lambda: "",
+                "store_result": lambda *_args, **_kwargs: None,
+                "write": lambda _sql: None,
+            }
+        )
+        adapters = self.__get_template("adapters.sql")
+        self.default_context["location_clause"] = lambda: adapters.module.spark__location_clause()
+        write_order = self.__get_template("relations/write_order.sql")
+        self.default_context["adapter"].materialize_write_order_sql = mock.Mock()
+        write_order.module.spark__materialize_write_order_sql("orders", "select 1", False)
+        location = self.default_context["adapter"].materialize_write_order_sql.call_args.args[3]
+        self.assertEqual(location.strip(), "location '/mnt/root/orders'")
+
+        python = adapters.module.python__location_clause(
+            SimpleNamespace(identifier="orders__dbt_write_order")
+        )
+        self.assertIn(
+            'target_location = "/mnt/root/orders__dbt_write_order"',
+            python,
+        )
+
+        self.config.pop("location_root")
+        with self.assertRaisesRegex(RuntimeError, "location_root is required"):
+            write_order.module.spark__materialize_write_order_sql("orders", "select 1", False)
+        self.default_context["adapter"].behavior.require_location_root = False
+        write_order.module.spark__materialize_write_order_sql("orders", "select 1", False)
+        location = self.default_context["adapter"].materialize_write_order_sql.call_args.args[3]
+        self.assertEqual(location.strip(), "")
+
+    def test_python_table_writer_enforces_location_before_runtime_branch(self):
+        adapters = self.__get_template("adapters.sql")
+        self.default_context["model"] = {"alias": "orders"}
+        self.default_context["python__location_clause"] = (
+            lambda relation=None: adapters.module.python__location_clause(relation)
+        )
+        self.default_context["adapter"].behavior.require_location_root = True
+        self.config.pop("location_root", None)
+
+        def raise_compiler_error(message):
+            raise RuntimeError(message)
+
+        self.default_context["exceptions"].raise_compiler_error.side_effect = raise_compiler_error
+        table = self.__get_python_table_template()
+
+        with self.assertRaisesRegex(RuntimeError, "location_root is required"):
+            table.module.py_write_table(
+                "def model(dbt, spark): pass", "catalog.schema.orders", True
+            )
+
+        self.config["location_root"] = "/mnt/root"
+        rendered = table.module.py_write_table(
+            "def model(dbt, spark): pass", "catalog.schema.orders", True
+        )
+        self.assertIn("if True:", rendered)
+        self.assertIn('target_location = "/mnt/root/orders"', rendered)
 
     def __get_python_table_template(self):
         source = (

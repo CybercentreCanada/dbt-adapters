@@ -861,13 +861,13 @@ flags:
 
 ### Required Location Root (Default)
 
-By default, dbt-spark requires all table materializations to specify a `location_root` config. This ensures tables are always created at explicit, governed storage locations. If `location_root` is missing, dbt raises a compiler error.
+By default, dbt-spark requires location-bearing table and seed creation paths to specify a `location_root` config. Set it directly on a model or seed, or inherit it from the applicable `models:` or `seeds:` project configuration. If the resolved value is absent or null, dbt raises a compiler error before assigning a location.
 
-To disable this check (e.g., for managed tables where Spark controls the storage location), set the `require_location_root` flag to `false`.
+An empty string counts as a configured value and is used as-is; dbt-spark does not validate or normalize the resulting path. To allow provider-managed placement when no root is configured, set the `require_location_root` flag to `false`.
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `require_location_root` | `true` | Raises a compiler error when a table materialization does not specify `location_root` |
+| `require_location_root` | `true` | Raises a compiler error when a location-bearing table or seed creation path has no resolved `location_root` |
 
 **Usage in `dbt_project.yml`:**
 ```yaml
