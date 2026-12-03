@@ -439,7 +439,8 @@ class SparkAdapter(SQLAdapter):
         return "timestamp"
 
     def quote(self, identifier: str) -> str:  # type:ignore
-        return "`{}`".format(identifier)
+        # An embedded backtick is doubled to keep the name a single identifier.
+        return "`{}`".format(str(identifier).replace("`", "``"))
 
     # CCCS schema_relation added to the method signature
     def _get_relation_information(
