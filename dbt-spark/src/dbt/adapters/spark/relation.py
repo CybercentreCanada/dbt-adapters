@@ -45,9 +45,6 @@ class SparkRelation(BaseRelation):
         #     raise DbtRuntimeError("Cannot set database in spark!")
         pass
 
-    def quoted(self, identifier: str) -> str:
-        return super().quoted(identifier.replace(self.quote_character, self.quote_character * 2))
-
     # CCCS
     def render(self) -> str:
         if self.is_function:
