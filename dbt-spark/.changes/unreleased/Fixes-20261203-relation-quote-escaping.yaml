@@ -1,0 +1,3 @@
+kind: Fixes
+body: Avoid escaping embedded identifier quotes twice by using the base relation quoting implementation.
+time: 2026-12-03T00:00:00-05:00
