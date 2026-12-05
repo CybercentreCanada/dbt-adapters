@@ -53,5 +53,5 @@ stages:
               virtualenv -p python$(pythonVersion) env
               source env/bin/activate
               pip install twine
-              python -m twine upload -r pypi-ap --config-file /azp/pypirc/pypirc $(Pipeline.Workspace)/dbt-spark/* --verbose
+              python dbt-spark/scripts/publish_artifacts.py --repository pypi-ap --config-file /azp/pypirc/pypirc "$(Pipeline.Workspace)/dbt-spark"
             displayName: 'Publish artifact to bagofholding.cse-cst.gc.ca'
