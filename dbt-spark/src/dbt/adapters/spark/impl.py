@@ -1213,7 +1213,7 @@ class SparkAdapter(SQLAdapter):
             manager.execute(
                 f"CREATE TABLE {name} {clauses} {location if name == target else ''} "
                 f"TBLPROPERTIES ({rendered}) "
-                f"AS SELECT * FROM ({query}) AS __dbt_schema WHERE false"
+                f"AS SELECT * FROM ({query}\n) AS __dbt_schema WHERE false"
             )
 
         def write(replace: bool) -> None:
