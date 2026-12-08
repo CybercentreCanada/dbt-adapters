@@ -128,3 +128,12 @@ def test_python_worker_error_is_not_registration_success_fallback(spark, registr
     registry.build(spark, definition)
     with pytest.raises(PythonException, match="row evaluation failed"):
         spark.sql(f"select `{definition.identifier}`(3)").collect()
+
+
+@pytest.mark.parametrize("identifier", ["quoted`function", "quoted'function,", "quoted.café😀"])
+def test_quoted_function_names_roundtrip(spark, registry, identifier):
+    from dbt.adapters.spark.relation_configs.write_order import quote_identifier
+
+    definition = replace(function("sql", "value * 2"), identifier=identifier)
+    registry.build(spark, definition)
+    assert spark.sql(f"select {quote_identifier(identifier)}(3)").first()[0] == 6

@@ -56,7 +56,7 @@
     {% call statement() -%}
       alter table {{ relation }} set tblproperties (
         {%- for prop in tblproperties -%}
-        '{{ prop }}' = '{{ spark__escape_single_quotes(tblproperties[prop]) }}'{% if not loop.last %}, {% endif %}
+        '{{ spark__escape_single_quotes(prop) }}' = '{{ spark__escape_single_quotes(tblproperties[prop]) }}'{% if not loop.last %}, {% endif %}
         {%- endfor -%}
       )
     {%- endcall %}
@@ -72,7 +72,7 @@
     {% call statement() -%}
       alter table {{ relation }} unset tblproperties if exists (
         {%- for key in keys_to_unset -%}
-        '{{ key }}'{% if not loop.last %}, {% endif %}
+        '{{ spark__escape_single_quotes(key) }}'{% if not loop.last %}, {% endif %}
         {%- endfor -%}
       )
     {%- endcall %}

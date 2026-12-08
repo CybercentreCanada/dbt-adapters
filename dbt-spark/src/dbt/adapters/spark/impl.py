@@ -51,6 +51,7 @@ from dbt.adapters.spark.relation_configs.tblproperties import (
 )
 from dbt.adapters.spark.relation_configs.partitions import (
     PartitionProcessor,
+    validated_partition_spec,
 )
 from dbt.adapters.spark.relation_configs import write_order as write_order_module
 from dbt.adapters.spark.relation_configs.write_order import (
@@ -1349,6 +1350,53 @@ class SparkAdapter(SQLAdapter):
                     return_columns[name] = columns[original_column_name]
 
         return return_columns
+
+    @available
+    def relation_identifier(self, reference: str) -> str:
+        """Return the original final name from a Spark relation reference without I/O."""
+        import sqlglot
+        from sqlglot import exp
+
+        try:
+            tables = sqlglot.Dialect.get_or_raise("spark").parse_into(exp.Table, reference)
+        except sqlglot.errors.SqlglotError as exc:
+            raise CompilationError(f"Invalid target relation {reference!r}: {exc}") from exc
+        if (
+            len(tables) != 1
+            or not isinstance(tables[0], exp.Table)
+            or not tables[0].parts
+            or len(tables[0].parts) > 3
+            or any(not isinstance(part, exp.Identifier) for part in tables[0].parts)
+            or any(key not in {"this", "db", "catalog"} for key in tables[0].args)
+        ):
+            raise CompilationError(f"Invalid target relation {reference!r}")
+        return tables[0].name
+
+    @available
+    def validate_partition_by(
+        self,
+        partition_by: Optional[object],
+        file_format: str = "iceberg",
+        writer: str = "sql",
+        require_partition: bool = False,
+        materialization: str = "model",
+    ) -> None:
+        try:
+            validated_partition_spec(partition_by, file_format, writer, require_partition)
+        except DbtRuntimeError as exc:
+            raise CompilationError(f"Invalid partition_by for {materialization}: {exc}") from exc
+
+    @available
+    def python_partition_spec(self, partition_by: Optional[object]) -> List[Dict[str, Any]]:
+        try:
+            return [
+                expression.descriptor()
+                for expression in validated_partition_spec(
+                    partition_by, "iceberg", "python", False
+                )
+            ]
+        except DbtRuntimeError as exc:
+            raise CompilationError(f"Invalid partition_by for Python writer: {exc}") from exc
 
     @available.parse(lambda *a, **k: None)
     def check_partition_sync(

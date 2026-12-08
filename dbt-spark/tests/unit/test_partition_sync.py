@@ -312,3 +312,30 @@ def test_partition_clause_text_inside_comment_is_not_a_partition():
 def test_invalid_show_create_result_shape_is_an_explicit_error(rows, columns):
     with pytest.raises(DbtRuntimeError, match="partition metadata"):
         PartitionProcessor.from_show_create_table(agate.Table(rows, columns))
+
+
+@pytest.mark.parametrize(
+    "reference",
+    ["`a``b`", "`a.b`", "a.b", "`a,b`", "`a(b)`", "days(`date,point`)", "bucket(4, `a``b`)"],
+)
+def test_partition_execution_descriptor_preserves_original_components(reference):
+    from dbt.adapters.spark import SparkAdapter
+
+    spec = object.__new__(SparkAdapter).python_partition_spec([reference])[0]
+    expected = {
+        "`a``b`": ["a`b"],
+        "`a.b`": ["a.b"],
+        "a.b": ["a", "b"],
+        "`a,b`": ["a,b"],
+        "`a(b)`": ["a(b)"],
+        "days(`date,point`)": ["date,point"],
+        "bucket(4, `a``b`)": ["a`b"],
+    }
+    assert spec["column_parts"] == expected[reference]
+    assert spec["column_sql"] == ".".join(
+        "`" + part.replace("`", "``") + "`" for part in expected[reference]
+    )
+
+
+def test_sequence_partition_input_keeps_existing_macro_contract():
+    assert _normalize_model_partitions(("`MiXeD`",), case_sensitive=True) == ["MiXeD"]

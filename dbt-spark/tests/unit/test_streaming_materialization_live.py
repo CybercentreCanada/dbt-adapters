@@ -1,3 +1,7 @@
+from dbt.adapters.spark import SparkAdapter
+from tests.unit.quote_rendering import macro_module
+from tests.unit.quote_rendering import utility_macros
+
 """Opt-in local Spark tests for streaming and batch materializations."""
 
 import os
@@ -67,6 +71,7 @@ def _render_streaming_model(
     source_name: str | None = None,
 ) -> str:
     template = Environment(extensions=["jinja2.ext.do"]).from_string(_jinja_source())
+    template.globals.update(utility_macros())
     template.globals.update(
         {
             "config": _Config(
@@ -102,11 +107,11 @@ def _render_streaming_model(
                 },
             )(),
             "location_clause": lambda: "",
-            "python__partitionedBy_clause": lambda: (
-                '  writer = writer.partitionedBy(days("timestamp"))'
-                if partition_by == ["days(timestamp)"]
-                else ""
-            ),
+            "python__partitionedBy_clause": lambda: macro_module(
+                "materializations/table.sql",
+                {"partition_by": partition_by},
+                adapter=object.__new__(SparkAdapter),
+            ).python__partitionedBy_clause(),
             "python__location_clause": lambda: "",
             "python__tblproperties_clause": lambda: "",
             "return": lambda value: value,
@@ -117,6 +122,10 @@ def _render_streaming_model(
     compiled_code = """def model(dbt, spark):
     return spark.readStream.format(\"rate\").option(\"rowsPerSecond\", 10).load()
 """
+    if partition_by == ["`value,col`"]:
+        compiled_code = compiled_code.replace(
+            ".load()", '.load().selectExpr("timestamp", "value as `value,col`")'
+        )
     if source_name:
         return template.module.sql_stream_table(f"select * from {source_name}", target_name, False)
     return template.module.py_stream_table(compiled_code, target_name, False)
@@ -135,7 +144,7 @@ def test_streaming_materialization_live_template_renders_without_location_root(
     assert 'writer = writer.option("path",' not in rendered
     assert '.split("\'")' not in rendered
     if partition_by:
-        assert '        writer = writer.partitionedBy(days("timestamp"))' in rendered
+        assert "        writer = writer.partitionedBy(days(" in rendered
 
 
 def _wait_for_rows(spark: SparkSession, target_name: str, timeout_seconds: int = 30) -> None:
@@ -268,7 +277,7 @@ def test_streaming_materialization_creates_partitioned_local_iceberg_stream(spar
     )
     namespace = {"dbtObj": _Dbt, "spark": spark}
 
-    assert 'writer = writer.partitionedBy(days("timestamp"))' in rendered
+    assert "writer = writer.partitionedBy(days(" in rendered
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -300,9 +309,21 @@ def test_streaming_materialization_creates_partitioned_local_iceberg_stream(spar
             ["region", "hours(timestamp)", "bucket(4, id)"],
             [("region", "identity"), ("timestamp", "hour"), ("id", "bucket[4]")],
         ),
+        (["`a``b`"], [("a`b", "identity")]),
+        (["`a.b`"], [("a.b", "identity")]),
+        (["a.b"], [("a.b", "identity")]),
+        (["`a(b)`"], [("a(b)", "identity")]),
+        (["days(`date,point`)"], [("date,point", "day")]),
+        (["`a``b.c`"], [("a`b.c", "identity")]),
+        (["`a,b`"], [("a,b", "identity")]),
+        (["`MiXeD`"], [("MiXeD", "identity")]),
+        (["`café😀`"], [("café😀", "identity")]),
     ],
 )
-def test_python_batch_materialization_creates_partitioned_table(spark, partitions, expected_spec):
+@pytest.mark.parametrize("managed", [False, True])
+def test_python_batch_materialization_creates_partitioned_table(
+    spark, partitions, expected_spec, managed
+):
     source = (
         STREAMING_TEMPLATE.with_name("table.sql")
         .read_text()
@@ -313,9 +334,32 @@ def test_python_batch_materialization_creates_partitioned_table(spark, partition
         .replace("{% endmaterialization %}", "{% endmacro %}")
     )
     template = Environment(extensions=["jinja2.ext.do"]).from_string(source)
+    template.globals.update(utility_macros())
     template.globals.update(
         {
-            "config": _Config({"partition_by": partitions}),
+            "config": _Config(
+                {
+                    "partition_by": partitions,
+                    "tblproperties": {"custom.quote": 'say "hello" café😀\\path'},
+                    "write_order": [],
+                }
+            ),
+            "adapter": type(
+                "Adapter",
+                (),
+                {
+                    "write_order_python_code": staticmethod(
+                        lambda: (
+                            STREAMING_TEMPLATE.parents[4]
+                            / "adapters/spark/relation_configs/write_order.py"
+                        ).read_text()
+                    ),
+                    "python_partition_spec": staticmethod(
+                        lambda value: object.__new__(SparkAdapter).python_partition_spec(value)
+                    ),
+                },
+            )(),
+            "model": type("Model", (), {"config": {"write_order": []}})(),
             "validation": type("Validation", (), {"any": {(list, str): None}})(),
             "basestring": str,
             "python__location_clause": lambda target_relation=None: "",
@@ -323,9 +367,18 @@ def test_python_batch_materialization_creates_partitioned_table(spark, partition
         }
     )
     target_name = f"test_catalog.default.batch_partitioned_{uuid.uuid4().hex}"
-    rendered = template.module.py_write_table("", target_name, False)
+    relation = type(
+        "Relation", (), {"quote": lambda self, **kwargs: self, "__str__": lambda self: target_name}
+    )()
+    rendered = template.module.py_write_table("", relation, False, managed)
+    dotted_field = (
+        "named_struct('b', 'nested') as a" if partitions == ["a.b"] else "'quoted' as `a.b`"
+    )
     df = spark.sql(
-        "select 'west' as region, 1 as id, timestamp '2026-10-23 12:00:00' as timestamp"
+        "select 'west' as region, 1 as id, timestamp '2026-10-23 12:00:00' as timestamp, "
+        "'quoted' as `a``b`, 'quoted' as `a(b)`, timestamp '2026-10-23 12:00:00' as `date,point`, "
+        "'quoted' as `a``b.c`, 'quoted' as `a,b`, 'quoted' as `MiXeD`, 'quoted' as `café😀`, "
+        + dotted_field
     )
     try:
         with warnings.catch_warnings(record=True) as caught:
@@ -340,6 +393,13 @@ def test_python_batch_materialization_creates_partitioned_table(spark, partition
             if "Deprecated in 4.0.0, use partitioning." in str(warning.message)
         ]
         assert spark.table(target_name).count() == 1
+        assert (
+            dict(
+                (row[0], row[1])
+                for row in spark.sql(f"show tblproperties {target_name}").collect()
+            )["custom.quote"]
+            == 'say "hello" café😀\\path'
+        )
         table = spark._jvm.org.apache.iceberg.spark.Spark3Util.loadIcebergTable(
             spark._jsparkSession, target_name
         )
@@ -347,5 +407,30 @@ def test_python_batch_materialization_creates_partitioned_table(spark, partition
             (table.schema().findColumnName(field.sourceId()), str(field.transform()))
             for field in table.spec().fields()
         ] == expected_spec
+        if partitions == ["a.b"]:
+            assert table.schema().findField(table.spec().fields()[0].sourceId()).name() == "b"
+        elif partitions == ["`a.b`"]:
+            assert table.schema().findField(table.spec().fields()[0].sourceId()).name() == "a.b"
     finally:
         spark.sql(f"DROP TABLE IF EXISTS {target_name}")
+
+
+def test_streaming_partition_preserves_quoted_comma_column(spark, tmp_path):
+    target = f"test_catalog.default.quoted_stream_{uuid.uuid4().hex}"
+    rendered = _render_streaming_model(
+        target, tmp_path / "checkpoint", partition_by=["`value,col`"]
+    )
+    exec(compile(rendered, "quoted_stream.py", "exec"), {"spark": spark, "dbtObj": _Dbt})
+    active = next(query for query in spark.streams.active if query.name == target)
+    try:
+        _wait_for_rows(spark, target)
+        table = spark._jvm.org.apache.iceberg.spark.Spark3Util.loadIcebergTable(
+            spark._jsparkSession, target
+        )
+        field = table.spec().fields()[0]
+        assert table.schema().findField(field.sourceId()).name() == "value,col"
+        assert str(field.transform()) == "identity"
+    finally:
+        active.stop()
+        active.awaitTermination(10)
+        spark.sql(f"drop table if exists {target}")

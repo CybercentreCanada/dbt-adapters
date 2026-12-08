@@ -72,6 +72,15 @@ def test_runner_runs_all_suites_from_module_and_cleans_up(runner):
         "local-spark-tests:test",
     ]:
         assert f"hatch run {target} -q cwd={SPARK_ROOT} ip=127.0.0.1" in log
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        import tomli as tomllib
+    scripts = tomllib.loads((SPARK_ROOT / "hatch.toml").read_text())["envs"][
+        "local-spark-iceberg"
+    ]["scripts"]
+    assert "test_quote_handling.py" in scripts["adapter-tests"]
+    assert "test_quote_partition_rendering.py" in scripts["unit-tests"]
     assert log.count("up -d") == 1
     assert log.count("down") == 1
 

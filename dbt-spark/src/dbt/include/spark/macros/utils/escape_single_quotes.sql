@@ -1,4 +1,4 @@
-{# /* Spark/Databricks uses a single backslash: they're -> they\'re. The second backslash is to escape it from Jinja */ #}
+{# Escape Spark SQL literal content; callers supply the surrounding quotes. #}
 {% macro spark__escape_single_quotes(expression) -%}
-{{ expression | replace("'","\\'") }}
+{{ expression | replace("\\", "\\\\") | replace("'", "\\'") }}
 {%- endmacro %}

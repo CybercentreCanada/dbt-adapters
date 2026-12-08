@@ -17,6 +17,7 @@ from dbt.adapters.contracts.connection import AdapterResponse
 from dbt.adapters.spark.relation_configs.write_order import WriteOrder, WriteOrderManager
 from dbt.cli.main import dbtRunner
 from tests.unit.test_write_order_parse import write_project
+from tests.unit.quote_rendering import utility_macros
 
 
 pytestmark = pytest.mark.skipif(
@@ -100,7 +101,7 @@ def _render_python(adapter, relation, config, exists, query):
         adapter=adapter,
         validation=SimpleNamespace(any={}),
         spark__filtered_tblproperties=lambda value: value,
-        spark__escape_single_quotes=str,
+        **utility_macros(),
     )
     # These globals are only consumed for absent optional configuration.
     template.globals["validation"].any = type(

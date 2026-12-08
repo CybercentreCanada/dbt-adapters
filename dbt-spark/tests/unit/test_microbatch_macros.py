@@ -42,6 +42,16 @@ class TestMicrobatchMacros(unittest.TestCase):
             key, default
         )
         self.default_context["exceptions"].raise_compiler_error = _raise_compiler_error
+        from dbt.adapters.spark import SparkAdapter
+        from dbt_common.exceptions import CompilationError
+
+        def validate(*args):
+            try:
+                object.__new__(SparkAdapter).validate_partition_by(*args)
+            except CompilationError as exc:
+                _raise_compiler_error(str(exc))
+
+        self.default_context["adapter"].validate_partition_by = validate
 
     def _get_template(self, name):
         return self.jinja_env.get_template(name, globals=self.default_context)
@@ -240,3 +250,17 @@ class TestMicrobatchMacros(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_partition_validation_accepts_quoted_commas_and_parentheses():
+    from types import SimpleNamespace
+    from dbt.adapters.spark import SparkAdapter
+    from tests.unit.quote_rendering import macro_module
+
+    module = macro_module(
+        "materializations/incremental/validate.sql",
+        adapter=object.__new__(SparkAdapter),
+        exceptions=SimpleNamespace(raise_compiler_error=_raise_compiler_error),
+    )
+    for expression in ["days(`a,b`)", "`a(b)`", "bucket(4, `a``b`)"]:
+        module.dbt_spark_validate_partition_by([expression], "iceberg", "python")

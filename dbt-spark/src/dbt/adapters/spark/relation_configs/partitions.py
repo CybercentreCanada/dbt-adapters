@@ -6,7 +6,8 @@ obtained from SHOW CREATE TABLE output.
 
 import re
 from dataclasses import dataclass, field
-from typing import List, Optional, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, Tuple, TYPE_CHECKING
+from collections.abc import Mapping, Sequence
 
 import sqlglot
 from sqlglot import exp
@@ -29,18 +30,66 @@ class _SparkPartitionDialect(Spark):
         }
 
 
-def _normalize_expression(expression: exp.Expression, case_sensitive: bool) -> str:
-    if isinstance(expression, exp.Identifier):
-        name = expression.name if case_sensitive else expression.name.lower()
-        return name if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) else quote_identifier(name)
-    if isinstance(expression, exp.Column):
-        return ".".join(_normalize_expression(part, case_sensitive) for part in expression.parts)
-    if isinstance(expression, exp.Dot):
-        return (
-            _normalize_expression(expression.this, case_sensitive)
-            + "."
-            + _normalize_expression(expression.expression, case_sensitive)
+@dataclass(frozen=True)
+class PartitionExpression:
+    transform: str
+    column_parts: Tuple[str, ...]
+    width: Optional[int] = None
+
+    @property
+    def column_sql(self) -> str:
+        return ".".join(quote_identifier(part) for part in self.column_parts)
+
+    @property
+    def writer_column_sql(self) -> str:
+        # DataFrameWriterV2 reparses UnresolvedAttribute.name for partition transforms.
+        # That name quotes dotted components, but leaves other punctuation unescaped.
+        # Encode each component for both parsing boundaries. SQL statements use
+        # column_sql directly; this encoding is only for DataFrameWriterV2.
+        return ".".join(
+            quote_identifier(part.replace("`", "``") if "." in part else quote_identifier(part))
+            for part in self.column_parts
         )
+
+    def normalized(self, case_sensitive: bool) -> str:
+        parts = (
+            self.column_parts
+            if case_sensitive
+            else tuple(part.lower() for part in self.column_parts)
+        )
+        column = ".".join(
+            part if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", part) else quote_identifier(part)
+            for part in parts
+        )
+        if self.transform == "identity":
+            return column
+        if self.width is not None:
+            return f"{self.transform}({self.width}, {column})"
+        return f"{self.transform}({column})"
+
+    def descriptor(self) -> Dict[str, Any]:
+        return {
+            "transform": self.transform,
+            "column_parts": list(self.column_parts),
+            "column_sql": self.column_sql,
+            "writer_column_sql": self.writer_column_sql,
+            "width": self.width,
+        }
+
+
+def _column_parts(expression: exp.Expression) -> Tuple[str, ...]:
+    if isinstance(expression, exp.Identifier) and expression.name:
+        return (expression.name,)
+    if isinstance(expression, exp.Column):
+        return tuple(part for component in expression.parts for part in _column_parts(component))
+    if isinstance(expression, exp.Dot):
+        return _column_parts(expression.this) + _column_parts(expression.expression)
+    raise DbtRuntimeError(f"Invalid partition column reference: {expression}")
+
+
+def _partition_expression(expression: exp.Expression) -> PartitionExpression:
+    if isinstance(expression, (exp.Identifier, exp.Column, exp.Dot)):
+        return PartitionExpression("identity", _column_parts(expression))
     if isinstance(expression, (exp.PartitionedByBucket, exp.PartitionByTruncate)):
         width = expression.expression
         if (
@@ -50,16 +99,17 @@ def _normalize_expression(expression: exp.Expression, case_sensitive: bool) -> s
         ):
             raise DbtRuntimeError("Invalid partition transform width; expected a positive integer")
         name = "bucket" if isinstance(expression, exp.PartitionedByBucket) else "truncate"
-        return f"{name}({width.this}, {_normalize_expression(expression.this, case_sensitive)})"
+        return PartitionExpression(name, _column_parts(expression.this), int(width.this))
     if isinstance(expression, exp.Anonymous):
         name = expression.name.lower()
         if name in ("years", "months", "days", "hours") and len(expression.expressions) == 1:
-            return f"{name}({_normalize_expression(expression.expressions[0], case_sensitive)})"
-    raise DbtRuntimeError(f"Invalid or unsupported partition expression: {expression}")
+            return PartitionExpression(name, _column_parts(expression.expressions[0]))
+    raise DbtRuntimeError(
+        f"Invalid or unsupported partition expression: {expression}; supported transforms are years, months, days, hours, bucket, and truncate"
+    )
 
 
-def _parse_partition_spec(show_create_output: str, *, case_sensitive: bool = False) -> List[str]:
-    """Parse and normalize Iceberg partition expressions without losing identifier boundaries."""
+def _parse_partition_expressions(show_create_output: str) -> List[PartitionExpression]:
     try:
         statements = sqlglot.parse(show_create_output, read=_SparkPartitionDialect)
         if len(statements) != 1 or not isinstance(statements[0], exp.Create):
@@ -72,42 +122,72 @@ def _parse_partition_spec(show_create_output: str, *, case_sensitive: bool = Fal
             return []
         if len(clauses) != 1 or not clauses[0].this.expressions:
             raise DbtRuntimeError("Invalid partition metadata; expected non-empty PARTITIONED BY")
-        # SQLGlot accepts trailing commas, but they are not valid partition expressions.
         tokens = sqlglot.Dialect.get_or_raise("spark").tokenize(show_create_output)
         if any(
             left.token_type == TokenType.COMMA and right.token_type == TokenType.R_PAREN
             for left, right in zip(tokens, tokens[1:])
         ):
             raise DbtRuntimeError("Invalid partition metadata; trailing comma")
-        return [
-            _normalize_expression(expression, case_sensitive)
-            for expression in clauses[0].this.expressions
-        ]
+        return [_partition_expression(expression) for expression in clauses[0].this.expressions]
     except sqlglot.errors.SqlglotError as exc:
         raise DbtRuntimeError(f"Unable to parse partition metadata: {exc}") from exc
+
+
+def _parse_partition_spec(show_create_output: str, *, case_sensitive: bool = False) -> List[str]:
+    return [
+        expression.normalized(case_sensitive)
+        for expression in _parse_partition_expressions(show_create_output)
+    ]
+
+
+def parse_partition_by(partition_by: Optional[object]) -> List[PartitionExpression]:
+    if partition_by is None:
+        return []
+    values = [partition_by] if isinstance(partition_by, str) else partition_by
+    if not isinstance(values, Sequence) or isinstance(values, (str, bytes, Mapping)):
+        raise DbtRuntimeError("Invalid partition_by config; expected a string or list of strings")
+    result = []
+    for value in values:
+        if not isinstance(value, str) or not value.strip():
+            raise DbtRuntimeError("Invalid partition_by config; expected non-empty expressions")
+        try:
+            parsed = _parse_partition_expressions(
+                f"CREATE TABLE __dbt_partition_check USING iceberg PARTITIONED BY (\n{value}\n)"
+            )
+        except DbtRuntimeError as exc:
+            raise DbtRuntimeError(f"Invalid partition expression {value!r}: {exc}") from exc
+        if len(parsed) != 1:
+            raise DbtRuntimeError("Invalid partition_by config; expected one expression per entry")
+        result.extend(parsed)
+    return result
+
+
+def validated_partition_spec(
+    partition_by: Optional[object], file_format: str, writer: str, require_partition: bool
+) -> List[PartitionExpression]:
+    parsed = parse_partition_by(partition_by)
+    if not parsed and require_partition:
+        raise DbtRuntimeError(
+            "dbt-spark 'microbatch' incremental strategy requires a non-empty partition_by config"
+        )
+    for expression in parsed:
+        if expression.transform != "identity" and file_format.lower() != "iceberg":
+            raise DbtRuntimeError(
+                f"Partition transforms are supported only with file_format='iceberg'; got '{file_format}'"
+            )
+        if expression.transform == "truncate" and writer != "sql":
+            raise DbtRuntimeError(
+                f"The 'truncate' partition transform is not supported by the {writer} writer; Spark DataFrameWriterV2 supports only years, months, days, hours, and bucket transforms"
+            )
+    return parsed
 
 
 def _normalize_model_partitions(
     partition_by: Optional[object], *, case_sensitive: bool = False
 ) -> List[str]:
-    """Normalize each configured expression using the database partition grammar."""
-    if partition_by is None:
-        return []
-    values = [partition_by] if isinstance(partition_by, str) else partition_by
-    if not isinstance(values, list):
-        raise DbtRuntimeError("Invalid partition_by config; expected a string or list of strings")
-    normalized = []
-    for value in values:
-        if not isinstance(value, str) or not value.strip():
-            raise DbtRuntimeError("Invalid partition_by config; expected non-empty expressions")
-        parsed = _parse_partition_spec(
-            f"CREATE TABLE __dbt_partition_check USING iceberg PARTITIONED BY (\n{value}\n)",
-            case_sensitive=case_sensitive,
-        )
-        if len(parsed) != 1:
-            raise DbtRuntimeError("Invalid partition_by config; expected one expression per entry")
-        normalized.extend(parsed)
-    return normalized
+    return [
+        expression.normalized(case_sensitive) for expression in parse_partition_by(partition_by)
+    ]
 
 
 @dataclass(frozen=True)

@@ -86,6 +86,7 @@ dbt = dbtObj(load_df_from_table_or_sql)
 df = model(dbt, spark)
 
 import os
+import json
 # If this os environment variable is not set, pyarrow will by default convert timestamps to UTC
 # which can cause issues when converting pandas DataFrames with localized timestamps to Spark DataFrames
 if "PYARROW_IGNORE_TIMEZONE" not in os.environ:
@@ -144,8 +145,8 @@ else:
 {% if manage_write_order %}
 {{ adapter.write_order_python_code() }}
 
-_dbt_target = {{ target_relation.quote(database=true, schema=true, identifier=true) | string | tojson }}
-_dbt_order = WriteOrder.from_config({{ config.get('write_order', []) | tojson }})
+_dbt_target = {{ spark__python_string_literal(target_relation.quote(database=true, schema=true, identifier=true)) }}
+_dbt_order = WriteOrder.from_config(json.loads({{ config.get('write_order', []) | tojson | tojson }}))
 _dbt_order_manager = WriteOrderManager(lambda sql: spark.sql(sql).collect())
 _dbt_properties = json.loads({{ (spark__filtered_tblproperties(config.get('tblproperties')) or {}) | tojson | tojson }})
 if not _dbt_order_manager.enabled(
@@ -190,7 +191,7 @@ _dbt_order_manager.materialize(
 )
 {% else %}
 if {{ temporary }}:
-  df.createOrReplaceTempView("{{ target_relation }}")
+  df.createOrReplaceTempView({{ spark__python_string_literal(target_relation) }})
 else:
   from pyspark.sql import functions as _dbt_functions
   _dbt_partitioning = getattr(_dbt_functions, "partitioning", _dbt_functions)
@@ -199,8 +200,8 @@ else:
   days = _dbt_partitioning.days
   hours = _dbt_partitioning.hours
   bucket = _dbt_partitioning.bucket
-  writer = df.writeTo("{{ target_relation }}") \
-    .using("{{ config.get('file_format') or 'iceberg' }}") \
+  writer = df.writeTo({{ spark__python_string_literal(target_relation) }}) \
+    .using({{ spark__python_string_literal(config.get('file_format') or 'iceberg') }}) \
     .option("overwriteSchema", "true")
 
   {{ python__partitionedBy_clause() }}
@@ -212,44 +213,22 @@ else:
   {%- endmacro -%}
 
 {% macro python__partitionedBy_clause() %}
-  {% set partitions = config.get('partition_by', validator=validation.any[list, basestring]) %}
-  {% if partitions is string %}
-    {% set partitions = [partitions] %}
-  {% endif %}
-  {% if partitions is not none %}
-    {% set rendered_partitions = [] %}
-    {% for partition in partitions %}
-      {% set partition = partition | trim %}
-      {% set function = partition.split('(', 1)[0] | trim | lower %}
-      {% if function in ('years', 'months', 'days', 'hours') %}
-        {% if not partition.endswith(')') %}
-          {{ exceptions.raise_compiler_error("Invalid partition transform '" ~ partition ~ "'") }}
-        {% endif %}
-        {% set column = partition[partition.find('(') + 1:-1] | trim | replace('`', '') %}
-        {% if not column %}
-          {{ exceptions.raise_compiler_error("Invalid partition transform '" ~ partition ~ "'") }}
-        {% endif %}
-        {% do rendered_partitions.append(function ~ '(' ~ (column | tojson) ~ ')') %}
-      {% elif function == 'bucket' %}
-        {% if not partition.endswith(')') %}
-          {{ exceptions.raise_compiler_error("Invalid partition transform '" ~ partition ~ "'") }}
-        {% endif %}
-        {% set arguments = partition[partition.find('(') + 1:-1].split(',', 1) %}
-        {% if arguments | length != 2 or not arguments[0] | trim or not arguments[1] | trim %}
-          {{ exceptions.raise_compiler_error("Invalid partition transform '" ~ partition ~ "'") }}
-        {% endif %}
-        {% set bucket_count = arguments[0] | trim %}
-        {% set column = arguments[1] | trim | replace('`', '') %}
-        {% do rendered_partitions.append('bucket(' ~ bucket_count ~ ', ' ~ (column | tojson) ~ ')') %}
-      {% else %}
-        {% do rendered_partitions.append(partition | replace('`', '') | tojson) %}
-      {% endif %}
-    {% endfor %}
-    {% if rendered_partitions | length > 0 %}
-  writer = writer.partitionedBy({{ rendered_partitions | join(",") }})
+  {% set partitions = adapter.python_partition_spec(config.get('partition_by')) %}
+  {% set rendered_partitions = [] %}
+  {% for partition in partitions %}
+    {% set column = spark__python_string_literal(partition.writer_column_sql) %}
+    {% if partition.transform == 'identity' %}
+      {% do rendered_partitions.append(column) %}
+    {% elif partition.width is not none %}
+      {% do rendered_partitions.append(partition.transform ~ '(' ~ partition.width ~ ', ' ~ column ~ ')') %}
+    {% else %}
+      {% do rendered_partitions.append(partition.transform ~ '(' ~ column ~ ')') %}
     {% endif %}
-  {%- endif %}
-{%- endmacro -%}
+  {% endfor %}
+  {% if rendered_partitions %}
+  writer = writer.partitionedBy({{ rendered_partitions | join(',') }})
+  {% endif %}
+{% endmacro %}
 
 {% macro python__tblproperties_clause() %}
   {%- if (config.get('file_format') or 'iceberg') != 'iceberg' -%}
@@ -258,7 +237,7 @@ else:
   {%- set tblproperties = spark__filtered_tblproperties(config.get('tblproperties')) -%}
   {%- if tblproperties is not none and tblproperties | length > 0 %}
       {% for prop in tblproperties %}
-  writer = writer.tableProperty("{{ prop }}", "{{ spark__escape_single_quotes(tblproperties[prop]) }}")
+  writer = writer.tableProperty({{ spark__python_string_literal(prop) }}, {{ spark__python_string_literal(tblproperties[prop]) }})
       {%- endfor %}
   {%- endif %}
 {%- endmacro -%}

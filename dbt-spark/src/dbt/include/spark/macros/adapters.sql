@@ -10,7 +10,7 @@
   {%- if tblproperties is not none and tblproperties | length > 0 %}
     tblproperties (
       {%- for prop in tblproperties -%}
-      '{{ prop }}' = '{{ spark__escape_single_quotes(tblproperties[prop]) }}' {% if not loop.last %}, {% endif %}
+      '{{ spark__escape_single_quotes(prop) }}' = '{{ spark__escape_single_quotes(tblproperties[prop]) }}' {% if not loop.last %}, {% endif %}
       {%- endfor %}
     )
   {%- endif %}
@@ -42,7 +42,7 @@
   {%- set location_root = config.get('location_root', validator=validation.any[basestring]) -%}
   {%- set identifier = model['alias'] -%}
   {%- if location_root is not none %}
-    location '{{ location_root }}/{{ identifier }}'
+    location '{{ spark__escape_single_quotes(location_root ~ '/' ~ identifier) }}'
   {%- elif adapter.behavior.require_location_root %}
     {{ exceptions.raise_compiler_error("location_root is required for model '" ~ identifier ~ "'. Set location_root in your model config or disable the require_location_root flag.") }}
   {%- endif %}
@@ -54,14 +54,14 @@
   {%- set identifier = model_identifier -%}
   {%- if target_relation is not none -%}
     {%- if target_relation is string -%}
-      {%- set target_identifier = target_relation.split('.')[-1] -%}
+      {%- set target_identifier = adapter.relation_identifier(target_relation) -%}
     {%- else -%}
       {%- set target_identifier = target_relation.identifier -%}
     {%- endif -%}
     {%- set identifier = target_identifier -%}
   {%- endif -%}
   {%- if location_root is not none -%}
-target_location = {{ (location_root ~ '/' ~ identifier) | tojson }}
+target_location = {{ spark__python_string_literal(location_root ~ '/' ~ identifier) }}
   {%- if (config.get('file_format') or 'iceberg') == 'iceberg' %}
 writer = writer.tableProperty("location", target_location)
   {%- else %}
@@ -93,7 +93,7 @@ writer = writer.option("location", target_location)
   {%- if options is not none %}
     options (
       {%- for option in options -%}
-      {{ option }} "{{ options[option] }}" {% if not loop.last %}, {% endif %}
+      {{ adapter.quote(option) }} '{{ spark__escape_single_quotes(options[option]) }}' {% if not loop.last %}, {% endif %}
       {%- endfor %}
     )
   {%- endif %}
@@ -110,7 +110,7 @@ writer = writer.option("location", target_location)
   {%- if raw_persist_docs is mapping -%}
     {%- set raw_relation = raw_persist_docs.get('relation', false) -%}
       {%- if raw_relation -%}
-      comment '{{ model.description | replace("'", "\\'") }}'
+      comment '{{ spark__escape_single_quotes(model.description) }}'
       {% endif %}
   {%- elif raw_persist_docs -%}
     {{ exceptions.raise_compiler_error("Invalid value provided for 'persist_docs'. Expected dict but got value: " ~ raw_persist_docs) }}
@@ -271,7 +271,7 @@ writer = writer.option("location", target_location)
 
 {% macro get_column_comment_sql(column_name, column_dict) -%}
   {% if column_name in column_dict and column_dict[column_name]["description"] -%}
-    {% set escaped_description = column_dict[column_name]["description"] | replace("'", "\\'") %}
+    {% set escaped_description = spark__escape_single_quotes(column_dict[column_name]["description"]) %}
     {% set column_comment_clause = "comment '" ~ escaped_description ~ "'" %}
   {%- endif -%}
   {{ adapter.quote(column_name) }} {{ column_comment_clause }}
@@ -417,7 +417,7 @@ writer = writer.option("location", target_location)
   {% if config.get('file_format', validator=validation.any[basestring]) in ['delta', 'hudi', 'iceberg'] %}
     {% for column_name in column_dict %}
       {% set comment = column_dict[column_name]['description'] %}
-      {% set escaped_comment = comment | replace('\'', '\\\'') %}
+      {% set escaped_comment = spark__escape_single_quotes(comment) %}
       {% set comment_query %}
         {% if relation.is_iceberg %}
           alter table {{ relation }} alter column

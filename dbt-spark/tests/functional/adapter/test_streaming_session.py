@@ -43,6 +43,7 @@ class TestStreamingSession:
             "+checkpoint_basedir": str(checkpoints),
             "+await_termination": False,
             "+trigger": "10 seconds",
+            "+tblproperties": {"custom.quote": 'say "hello" café😀\\path'},
         }
         try:
             yield {
@@ -75,6 +76,10 @@ class TestStreamingSession:
         spark, names = stream_session
         assert len(run_dbt(["run"])) == 3
         for name in names:
+            properties = dict(
+                (row[0], row[1]) for row in spark.sql(f"show tblproperties {name}").collect()
+            )
+            assert properties["custom.quote"] == 'say "hello" café😀\\path'
             assert len([query for query in spark.streams.active if query.name == name]) == 1
             assert [
                 (field.name, field.dataType.simpleString()) for field in spark.table(name).schema

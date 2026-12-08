@@ -487,3 +487,11 @@ def test_invalid_partition_input_fails_even_in_warning_mode(
         adapter.check_partition_sync(
             SparkRelation.create(identifier="orders"), "iceberg", partition_by
         )
+
+
+def test_quoted_components_are_not_split_at_embedded_periods():
+    relation = SparkRelation.create(database="cat.name", schema="a,b", identifier="a`b").quote(
+        database=True, schema=True, identifier=True
+    )
+    assert relation.render() == "`cat.name`.`a,b`.`a``b`"
+    assert relation.include(database=False).render() == "`a,b`.`a``b`"

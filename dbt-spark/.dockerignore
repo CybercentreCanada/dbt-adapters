@@ -11,3 +11,4 @@ __pycache__/
 .hatch/
 dist/
 *.egg-info/
+*.env

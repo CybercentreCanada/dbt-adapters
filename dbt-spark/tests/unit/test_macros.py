@@ -1,3 +1,4 @@
+from tests.unit.quote_rendering import assignment_value
 import unittest
 from unittest import mock
 import re
@@ -18,6 +19,8 @@ class TestSparkMacros(unittest.TestCase):
         )
 
         self.config = {}
+        from tests.unit.quote_rendering import utility_macros
+
         self.default_context = {
             "validation": mock.Mock(),
             "model": mock.Mock(),
@@ -28,10 +31,20 @@ class TestSparkMacros(unittest.TestCase):
             "spark__filtered_tblproperties": lambda props: props if props else None,
             "spark__escape_single_quotes": lambda expr: expr,
         }
+        self.default_context.update(utility_macros())
+        from dbt.adapters.spark import SparkAdapter
+
+        self.default_context["adapter"].python_partition_spec = object.__new__(
+            SparkAdapter
+        ).python_partition_spec
+        self.default_context["adapter"].relation_identifier = object.__new__(
+            SparkAdapter
+        ).relation_identifier
         self.default_context["config"].get = lambda key, default=None, **kwargs: self.config.get(
             key, default
         )
         self.default_context["adapter"].behavior.require_location_root = False
+        self.default_context["adapter"].quote = lambda name: "`" + name.replace("`", "``") + "`"
 
     def __get_template(self, template_filename):
         return self.jinja_env.get_template(template_filename, globals=self.default_context)
@@ -215,7 +228,7 @@ class TestSparkMacros(unittest.TestCase):
         ).strip()
         self.assertEqual(
             sql,
-            'create or replace table my_table using delta options (compression "gzip" ) as select 1',
+            "create or replace table my_table using delta options (`compression` 'gzip' ) as select 1",
         )
 
         self.config["file_format"] = "hudi"
@@ -223,7 +236,7 @@ class TestSparkMacros(unittest.TestCase):
             template, "spark__create_table_as", False, "my_table", "select 1"
         ).strip()
         self.assertEqual(
-            sql, 'create table my_table using hudi options (compression "gzip" ) as select 1'
+            sql, "create table my_table using hudi options (`compression` 'gzip' ) as select 1"
         )
 
     def test_macros_create_table_as_hudi_options(self):
@@ -235,7 +248,7 @@ class TestSparkMacros(unittest.TestCase):
             template, "spark__create_table_as", False, "my_table", "select 1 as id"
         ).strip()
         self.assertEqual(
-            sql, 'create table my_table using hudi options (primaryKey "id" ) as select 1 as id'
+            sql, "create table my_table using hudi options (`primaryKey` 'id' ) as select 1 as id"
         )
 
         self.config["file_format"] = "hudi"
@@ -245,7 +258,7 @@ class TestSparkMacros(unittest.TestCase):
             template, "spark__create_table_as", False, "my_table", "select 1 as id"
         ).strip()
         self.assertEqual(
-            sql, 'create table my_table using hudi options (primaryKey "id" ) as select 1 as id'
+            sql, "create table my_table using hudi options (`primaryKey` 'id' ) as select 1 as id"
         )
 
         self.config["file_format"] = "hudi"
@@ -341,7 +354,9 @@ class TestSparkMacros(unittest.TestCase):
                         if language == "sql":
                             self.assertEqual(rendered, f"location '{expected}'")
                         else:
-                            self.assertIn(f'target_location = "{expected}"', rendered)
+                            self.assertEqual(
+                                assignment_value(rendered, "target_location"), f"{expected}"
+                            )
 
     def test_python_location_clause(self):
         template = self.__get_template("adapters.sql")
@@ -350,21 +365,29 @@ class TestSparkMacros(unittest.TestCase):
         self.default_context["model"].alias = "my_table"
         python = template.module.python__location_clause()
 
-        self.assertIn('target_location = "/mnt/root/my_table"', python)
+        self.assertEqual(assignment_value(python, "target_location"), "/mnt/root/my_table")
         self.assertIn('writer = writer.tableProperty("location", target_location)', python)
         staging_relation = SimpleNamespace(identifier="my_table__dbt_tmp")
         staging = template.module.python__location_clause(staging_relation)
-        self.assertIn('target_location = "/mnt/root/my_table__dbt_tmp"', staging)
+        self.assertEqual(
+            assignment_value(staging, "target_location"), "/mnt/root/my_table__dbt_tmp"
+        )
         microbatch_relation = SimpleNamespace(identifier="my_table__dbt_tmp_batch_1")
         microbatch = template.module.python__location_clause(microbatch_relation)
-        self.assertIn('target_location = "/mnt/root/my_table__dbt_tmp_batch_1"', microbatch)
+        self.assertEqual(
+            assignment_value(microbatch, "target_location"), "/mnt/root/my_table__dbt_tmp_batch_1"
+        )
         staging_by_name = template.module.python__location_clause(
             "catalog.schema.my_table__dbt_tmp"
         )
-        self.assertIn('target_location = "/mnt/root/my_table__dbt_tmp"', staging_by_name)
+        self.assertEqual(
+            assignment_value(staging_by_name, "target_location"), "/mnt/root/my_table__dbt_tmp"
+        )
         custom_staging_relation = SimpleNamespace(identifier="custom_staging_table")
         custom_staging = template.module.python__location_clause(custom_staging_relation)
-        self.assertIn('target_location = "/mnt/root/custom_staging_table"', custom_staging)
+        self.assertEqual(
+            assignment_value(custom_staging, "target_location"), "/mnt/root/custom_staging_table"
+        )
 
     def test_python_location_clause_preserves_non_iceberg_option(self):
         self.config["location_root"] = "/mnt/root"
@@ -499,9 +522,8 @@ class TestSparkMacros(unittest.TestCase):
         python = adapters.module.python__location_clause(
             SimpleNamespace(identifier="orders__dbt_write_order")
         )
-        self.assertIn(
-            'target_location = "/mnt/root/orders__dbt_write_order"',
-            python,
+        self.assertEqual(
+            assignment_value(python, "target_location"), "/mnt/root/orders__dbt_write_order"
         )
 
         self.config.pop("location_root")
@@ -537,7 +559,7 @@ class TestSparkMacros(unittest.TestCase):
             "def model(dbt, spark): pass", "catalog.schema.orders", True
         )
         self.assertIn("if True:", rendered)
-        self.assertIn('target_location = "/mnt/root/orders"', rendered)
+        self.assertEqual(assignment_value(rendered, "target_location"), "/mnt/root/orders")
 
     def __get_python_table_template(self):
         source = (
@@ -561,19 +583,33 @@ class TestSparkMacros(unittest.TestCase):
         ]
         python = template.module.python__partitionedBy_clause()
 
-        self.assertIn(
-            'writer = writer.partitionedBy("region",days("ingest_loaded_by"),months("created_at"),bucket(16, "user_id"))',
-            python,
+        import json
+        import textwrap
+
+        writer = mock.Mock()
+        namespace = {
+            "json": json,
+            "writer": writer,
+            "days": lambda value: ("days", value),
+            "months": lambda value: ("months", value),
+            "bucket": lambda width, value: ("bucket", width, value),
+        }
+        exec(compile(textwrap.dedent(python), "<partitions>", "exec"), namespace)
+        writer.partitionedBy.assert_called_once_with(
+            "```region```",
+            ("days", "```ingest_loaded_by```"),
+            ("months", "```created_at```"),
+            ("bucket", 16, "```user_id```"),
         )
 
     def test_python_table_partition_functions(self):
         self.default_context["python__location_clause"] = lambda *_: ""
         transforms = {
-            "years": ("created_at",),
-            "months": ("created_at",),
-            "days": ("created_at",),
-            "hours": ("ingest_loaded_by",),
-            "bucket": (16, "user_id"),
+            "years": ("```created_at```",),
+            "months": ("```created_at```",),
+            "days": ("```created_at```",),
+            "hours": ("```ingest_loaded_by```",),
+            "bucket": (16, "```user_id```"),
         }
         partitions = [
             "region",
@@ -670,7 +706,7 @@ class TestSparkMacros(unittest.TestCase):
                         if not temporary and expected:
                             expressions = [f"{name}_expression" for name in expected]
                             if partition_by == partitions:
-                                expressions.insert(0, "region")
+                                expressions.insert(0, "```region```")
                             writer.partitionedBy.assert_called_once_with(*expressions)
                         else:
                             writer.partitionedBy.assert_not_called()
@@ -849,3 +885,36 @@ class TestSparkMacros(unittest.TestCase):
             re.sub(r"\s\s+", " ", statements[0]).strip(),
             "alter table my_table alter column <quoted a`b> type string;",
         )
+
+
+def test_actual_sql_description_and_location_escape_backslashes():
+    from tests.unit.quote_rendering import macro_module
+    from dbt.adapters.spark.relation_configs.write_order import sql_string
+
+    value = "owner\\'s records"
+    module = macro_module(
+        "adapters.sql",
+        {"persist_docs": {"relation": True}, "description": value, "location_root": value},
+    )
+    assert sql_string(value) in module.spark__comment_clause()
+    assert sql_string(value + "/sample") in module.spark__location_clause()
+
+
+def test_python_properties_preserve_quotes_unicode_and_scalar_conversion():
+    from tests.unit.quote_rendering import macro_module, RecordingWriter
+    import json
+
+    properties = {"owner\"'s": 'say "hello" café😀', "numeric": 42, "boolean": True}
+    module = macro_module(
+        "materializations/table.sql", {"file_format": "iceberg", "tblproperties": properties}
+    )
+    writer = RecordingWriter()
+    exec(
+        compile(
+            __import__("textwrap").dedent(module.python__tblproperties_clause()),
+            "<properties>",
+            "exec",
+        ),
+        {"writer": writer, "json": json},
+    )
+    assert writer.calls == [(key, str(value)) for key, value in properties.items()]

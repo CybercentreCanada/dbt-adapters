@@ -29,6 +29,10 @@ where not exists (select 1 from {{ this }} where id = 1)
             "select '" + kind + "' as kind, id, label from {{ ref('commented_" + kind + "') }}"
             for kind in materializations
         )
+        models["control.sql"] = "{{ config(materialized='view') }}\n" + "\nunion all\n".join(
+            f"select '{kind}' as kind, 1 as id, 'first, second' as label"
+            for kind in materializations
+        )
         return models
 
     def test_comments_preserve_model_results_on_initial_and_incremental_runs(self, project):
@@ -37,13 +41,24 @@ where not exists (select 1 from {{ this }} where id = 1)
         ]
         for _ in range(2):
             results = run_dbt(["run"])
-            assert len(results) == 4  # The ephemeral model is compiled into report.
+            assert len(results) == 5  # The ephemeral model is compiled into report.
             report = relation_from_name(project.adapter, "report")
             with project.adapter.connection_named("sql_comment_results"):
                 _, rows = project.adapter.execute(
                     f"select kind, id, label from {report} order by kind", fetch=True
                 )
-            assert [tuple(row) for row in rows.rows] == expected
+            assert rows.column_names == ("kind", "id", "label")
+            control = relation_from_name(project.adapter, "control")
+            with project.adapter.connection_named("sql_comment_control"):
+                _, control_rows = project.adapter.execute(
+                    f"select kind, id, label from {control} order by kind", fetch=True
+                )
+            assert control_rows.column_names == rows.column_names
+            assert (
+                [tuple(row) for row in rows.rows]
+                == [tuple(row) for row in control_rows.rows]
+                == expected
+            )
 
 
 class TestLineCommentApostrophe(BaseSqlModelComments):

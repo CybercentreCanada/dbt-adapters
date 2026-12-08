@@ -72,8 +72,8 @@ dependencies = [
 features = ["session"]
 
 [envs.local-spark-iceberg.scripts]
-unit-tests = "python -m pytest --noconftest tests/unit/test_local_spark_iceberg.py tests/unit/test_session_correctness.py tests/unit/test_partition_sync.py tests/unit/test_tblproperties.py tests/unit/test_column_comments.py tests/unit/test_column.py tests/unit/test_local_test_runner.py -n 0 {args}"
-adapter-tests = "python -m pytest tests/functional/adapter/test_adapter_session.py tests/functional/adapter/test_metadata_session.py tests/functional/adapter/test_constraints_session.py tests/functional/adapter/tblproperties/test_iceberg_tblproperties.py tests/functional/adapter/test_sql_comments.py --profile local_spark_iceberg -n 0 {args}"
+unit-tests = "python -m pytest --noconftest tests/unit/test_local_spark_iceberg.py tests/unit/test_session_correctness.py tests/unit/test_partition_sync.py tests/unit/test_tblproperties.py tests/unit/test_column_comments.py tests/unit/test_column.py tests/unit/test_local_test_runner.py tests/unit/test_quote_literals.py tests/unit/test_quote_python_literals.py tests/unit/test_quote_partition_rendering.py tests/unit/test_quote_target_paths.py tests/unit/test_identifier_quoting.py::test_all_identifier_paths_agree_and_preserve_raw_names -n 0 {args}"
+adapter-tests = "python -m pytest tests/functional/adapter/test_adapter_session.py tests/functional/adapter/test_metadata_session.py tests/functional/adapter/test_constraints_session.py tests/functional/adapter/tblproperties/test_iceberg_tblproperties.py tests/functional/adapter/test_sql_comments.py tests/functional/adapter/test_quote_identifiers.py tests/functional/adapter/test_quote_handling.py tests/functional/adapter/test_quote_partition_handling.py tests/functional/adapter/test_streaming_session.py --profile local_spark_iceberg -n 0 {args}"
 functional-tests = "DBT_RUN_ICEBERG_LISTING_TESTS=1 python -m pytest tests/functional/adapter/tblproperties/test_iceberg_tblproperties.py tests/functional/adapter/incremental_strategies/test_microbatch.py tests/functional/adapter/incremental_strategies/test_microbatch_session.py tests/functional/adapter/incremental_strategies/test_microbatch_versioned_hourly.py tests/functional/adapter/test_iceberg_listing.py tests/functional/adapter/test_python_incremental_staging_location.py tests/functional/adapter/test_adapter_session.py tests/functional/adapter/test_metadata_session.py tests/functional/adapter/test_constraints_session.py --profile local_spark_iceberg -n 0 {args}"
 
 [envs.write-order-tests]
@@ -163,4 +163,36 @@ unit-tests = "python -m pytest tests/unit --ddtrace"
 integration-tests = [
     "pip install -r dagger/requirements.txt",
     "python dagger/run_dbt_spark_tests.py {args:--profile apache_spark}",
+]
+
+[envs.quote-compat-floor]
+template = "quote-compat-floor"
+pre-install-commands = ["pip install -e ../dbt-tests-adapter"]
+features = ["all"]
+dependencies = [
+    "dbt-adapters==1.24.6",
+    "dbt-core>=1.8,<2.0",
+    "pyspark==4.1.4",
+    "pytest>=7,<8",
+    "pytest-xdist",
+    "pytest-mock",
+    "pytest-dotenv",
+    "freezegun",
+    "tzlocal>=5,<6",
+]
+
+[envs.quote-compat-current]
+template = "quote-compat-current"
+pre-install-commands = ["pip install -e ../dbt-tests-adapter"]
+features = ["all"]
+dependencies = [
+    "dbt-adapters==1.25.0",
+    "dbt-core>=1.8,<2.0",
+    "pyspark==4.1.4",
+    "pytest>=7,<8",
+    "pytest-xdist",
+    "pytest-mock",
+    "pytest-dotenv",
+    "freezegun",
+    "tzlocal>=5,<6",
 ]

@@ -159,3 +159,35 @@ def test_unsupported_format_preserves_omission_without_requiring_sort_metadata_o
     assert manager.enabled("db.orders", False, {}) is False
     with pytest.raises(ValueError, match="format v2/v3"):
         manager.enabled("db.orders", True, {})
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "select 1 as id -- owner's, closing ) comment",
+        "select 1 /* owner's, ) */ as id -- trailing",
+    ],
+)
+def test_schema_wrapper_closes_outside_trailing_line_comment(monkeypatch, query):
+    from dbt.adapters.contracts.connection import AdapterResponse
+
+    adapter = object.__new__(SparkAdapter)
+    sql = []
+    monkeypatch.setattr(adapter, "validate_write_order_config", lambda _: WriteOrder())
+    monkeypatch.setattr(adapter, "_write_order_target", lambda _: "`cat`.`sch`.`orders`")
+    monkeypatch.setattr(
+        adapter, "_write_order_execute", lambda statement: sql.append(statement) or []
+    )
+    monkeypatch.setattr(
+        adapter, "execute", lambda statement: (AdapterResponse(_message="OK"), None)
+    )
+
+    def materialize(manager, target, desired, exists, create_empty, write):
+        create_empty(target, "owner")
+        write(False)
+
+    monkeypatch.setattr(WriteOrderManager, "materialize", materialize)
+    adapter.materialize_write_order_sql(
+        SparkRelation.create(identifier="orders"), query, "USING iceberg", "", {}, False
+    )
+    assert f"({query}\n) AS __dbt_schema WHERE false" in sql[0]

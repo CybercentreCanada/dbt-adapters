@@ -47,8 +47,9 @@
 {% macro py_stream_table(compiled_code, target_relation, target_exists) %}
 import os
 import pyspark
+import json
 
-target_name = "{{ target_relation }}"
+target_name = {{ spark__python_string_literal(target_relation) }}
 active_query = next((query for query in spark.streams.active if query.name == target_name), None)
 
 if active_query is None:
@@ -79,9 +80,10 @@ if {{ await_termination }}:
 
 {% macro sql_stream_table(compiled_code, target_relation, target_exists) %}
 import pyspark
+import json
 from dbt.adapters.spark.sql_rewrite import rewrite_streaming_sql
 
-target_name = "{{ target_relation }}"
+target_name = {{ spark__python_string_literal(target_relation) }}
 active_query = next((query for query in spark.streams.active if query.name == target_name), None)
 
 if active_query is None:
@@ -93,7 +95,7 @@ if active_query is None:
             {%- if resolved.render is defined and resolved.render is callable -%}
                 {%- set resolved = resolved.render() -%}
             {%- endif -%}
-            "{{ resolved }}": "__dbt_stream_input_{{ input_index.value }}",
+            {{ spark__python_string_literal(resolved) }}: "__dbt_stream_input_{{ input_index.value }}",
             {%- set input_index.value = input_index.value + 1 -%}
         {%- endfor -%}
         {%- for source_node in model.sources -%}
@@ -101,7 +103,7 @@ if active_query is None:
             {%- if resolved.render is defined and resolved.render is callable -%}
                 {%- set resolved = resolved.render() -%}
             {%- endif -%}
-            "{{ resolved }}": "__dbt_stream_input_{{ input_index.value }}",
+            {{ spark__python_string_literal(resolved) }}: "__dbt_stream_input_{{ input_index.value }}",
             {%- set input_index.value = input_index.value + 1 -%}
         {%- endfor -%}
     }
@@ -110,7 +112,7 @@ if active_query is None:
     {{ spark__read_stream_options_clause('reader') | indent(4, true) }}
         reader.table(relation).createOrReplaceTempView(temporary_view)
 
-    df = spark.sql(rewrite_streaming_sql({{ compiled_code | tojson }}, stream_inputs))
+    df = spark.sql(rewrite_streaming_sql({{ spark__python_string_literal(compiled_code) }}, stream_inputs))
 {{ start_stream('df', target_exists) | indent(4, true) }}
 else:
     print(f"Stream {target_name} is already active (id={active_query.id}); skipping startup. Changed write_stream_options and read_stream_options or model code take effect after the stream is externally restarted.")
@@ -139,20 +141,20 @@ if not {{ target_exists }}:
     hours = _dbt_partitioning.hours
     bucket = _dbt_partitioning.bucket
 
-    writer = spark.createDataFrame([], {{ dataframe }}.schema).writeTo(target_name).using("{{ config.get('file_format') or 'iceberg' }}")
+    writer = spark.createDataFrame([], {{ dataframe }}.schema).writeTo(target_name).using({{ spark__python_string_literal(config.get('file_format') or 'iceberg') }})
 {{ python__partitionedBy_clause() | indent(2, true) }}
-{% for option, value in (config.get('options') or {}).items() -%}
-    writer = writer.option("{{ option }}", "{{ spark__escape_single_quotes(value) }}")
-{% endfor -%}
+{% for option, value in (config.get('options') or {}).items() %}
+    writer = writer.option({{ spark__python_string_literal(option) }}, {{ spark__python_string_literal(value) }})
+{% endfor %}
 {{ python__location_clause() | trim | indent(4, true) }}
 {{ python__tblproperties_clause() | indent(2, true) }}
     writer.create()
 
-checkpoint_basedir = "{{ config.get('checkpoint_basedir') or env_var('DBT_STREAMING_CHECKPOINT_BASEDIR', 'tmp/dbt-streaming-checkpoints') }}"
+checkpoint_basedir = {{ spark__python_string_literal(config.get('checkpoint_basedir') or env_var('DBT_STREAMING_CHECKPOINT_BASEDIR', 'tmp/dbt-streaming-checkpoints')) }}
 if not checkpoint_basedir or checkpoint_basedir == "None":
     raise ValueError("checkpoint_basedir must be configured")
 checkpoint_location = f"{checkpoint_basedir}/{target_name}"
-trigger = "{{ config.get('trigger') or env_var('DBT_STREAMING_TRIGGER', '60 seconds') }}"
+trigger = {{ spark__python_string_literal(config.get('trigger') or env_var('DBT_STREAMING_TRIGGER', '60 seconds')) }}
 
 active_query = (
     {{ dataframe }}.writeStream
@@ -192,7 +194,7 @@ print(f"Started stream {target_name} (id={active_query.id}, checkpoint={checkpoi
         {%- elif value is not string -%}
             {{ exceptions.raise_compiler_error("write_stream_options '" ~ option ~ "' must have a string value") }}
         {%- endif -%}
-                .option({{ option | tojson }}, {{ value | tojson }})
+                .option({{ spark__python_string_literal(option) }}, {{ spark__python_string_literal(value) }})
     {%- endfor -%}
 {% endmacro %}
 
@@ -219,6 +221,6 @@ print(f"Started stream {target_name} (id={active_query.id}, checkpoint={checkpoi
         {%- elif option != 'startingVersion' and option not in ('streaming-skip-delete-snapshots', 'streamingSkipDeleteSnapshots', 'streaming-skip-overwrite-snapshots', 'streamingSkipOverwriteSnapshots') and not value.isdigit() -%}
             {{ exceptions.raise_compiler_error("read_stream_options '" ~ option ~ "' must be a numeric string") }}
         {%- endif -%}
-        {{ reader }} = {{ reader }}.option({{ option | tojson }}, {{ value | tojson }})
+        {{ reader }} = {{ reader }}.option({{ spark__python_string_literal(option) }}, {{ spark__python_string_literal(value) }})
     {% endfor %}
 {% endmacro %}

@@ -1,4 +1,5 @@
 import os
+from dataclasses import asdict
 
 import pytest
 
@@ -51,7 +52,7 @@ class TestIcebergListing:
                         schema.schema,
                         "table",
                     )
-                    assert relation.quote_policy == schema.quote_policy
+                    assert asdict(relation.quote_policy) == asdict(schema.quote_policy)
                     assert relation.include_policy.database == schema.include_policy.database
                     assert relation.include_policy.schema == schema.include_policy.schema
                     assert relation.include_policy.identifier

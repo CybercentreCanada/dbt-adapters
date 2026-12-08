@@ -156,3 +156,30 @@ def test_describe_listing_includes_persistent_iceberg_views(
     else:
         assert set(by_name) == {"orders", "temp"}
         sql.assert_not_called()
+
+
+def test_quote_compatibility_environments_use_published_base_versions():
+    config = tomllib.loads((SPARK_ROOT / "hatch.toml").read_text())
+    for label, version in [("floor", "1.24.6"), ("current", "1.25.0")]:
+        env = config["envs"]["quote-compat-" + label]
+        assert "dbt-adapters==" + version in env["dependencies"]
+        assert all("-e ../dbt-adapters" not in command for command in env["pre-install-commands"])
+
+
+def test_quote_contracts_are_included_in_local_suite_discovery():
+    config = tomllib.loads((SPARK_ROOT / "hatch.toml").read_text())
+    scripts = config["envs"]["local-spark-iceberg"]["scripts"]
+    for name in [
+        "test_quote_identifiers.py",
+        "test_quote_handling.py",
+        "test_quote_partition_handling.py",
+        "test_streaming_session.py",
+        "test_sql_comments.py",
+    ]:
+        assert name in scripts["adapter-tests"]
+    for name in [
+        "test_quote_literals.py",
+        "test_quote_python_literals.py",
+        "test_quote_partition_rendering.py",
+    ]:
+        assert name in scripts["unit-tests"]

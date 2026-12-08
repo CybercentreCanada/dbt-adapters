@@ -1,0 +1,5 @@
+kind: Fixes
+body: Preserve quotes, backslashes, and Unicode in Spark metadata and generated Python settings, and preserve quoted partition column identity across validation and writer execution.
+time: 2026-12-04T22:10:33.108316522-05:00
+custom:
+    Author: cccs-jn

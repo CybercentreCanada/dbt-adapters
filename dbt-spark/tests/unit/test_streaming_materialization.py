@@ -1,3 +1,7 @@
+import json
+from tests.unit.quote_rendering import call_arguments
+from tests.unit.quote_rendering import utility_macros
+
 """Unit tests for the Spark Python streaming materialization template."""
 
 from pathlib import Path
@@ -39,6 +43,7 @@ def _raise_compiler_error(message):
 def _write_stream_options(config):
     environment = Environment(extensions=["jinja2.ext.do"])
     template = environment.from_string(_jinja_source())
+    template.globals.update(utility_macros())
     template.globals.update(
         {
             "config": type(
@@ -57,6 +62,7 @@ def _write_stream_options(config):
 def _read_stream_options(config):
     environment = Environment(extensions=["jinja2.ext.do"])
     template = environment.from_string(_jinja_source())
+    template.globals.update(utility_macros())
     template.globals.update(
         {
             "config": type(
@@ -79,6 +85,7 @@ def _materialization(config, language="python", old_relation=None, compiled_code
     events.statement.return_value = ""
     relation = "analytics.stream"
     config = {"read_stream_options": {}, "write_stream_options": {}, **config}
+    template.globals.update(utility_macros())
     template.globals.update(
         {
             "config": type(
@@ -153,6 +160,7 @@ def _render_stream_table(
             'writer = writer.tableProperty("location", target_location)'
         )
 
+    template.globals.update(utility_macros())
     template.globals.update(
         {
             "config": type(
@@ -270,7 +278,7 @@ def test_write_stream_options_preserve_arbitrary_strings():
     value = 'quoted "value" and \\ path\nnext line'
     rendered = _write_stream_options({"write_stream_options": {option: value}})
     writer = mock.MagicMock()
-    exec("writer" + rendered, {"writer": writer})
+    exec("writer" + rendered, {"writer": writer, "json": json})
     writer.option.assert_called_once_with(option, value)
 
 
@@ -421,7 +429,7 @@ def test_streaming_materialization_creates_v2_sink_and_syncs_metadata():
     source = _source()
 
     assert "spark.createDataFrame([], {{ dataframe }}.schema).writeTo(target_name)" in source
-    assert ".using(\"{{ config.get('file_format') or 'iceberg' }}\")" in source
+    assert "spark__python_string_literal(config.get('file_format') or 'iceberg')" in source
     assert "python__partitionedBy_clause" in source
     assert "python__tblproperties_clause" in source
     assert "adapter.check_partition_sync" in source
@@ -634,7 +642,10 @@ def test_streaming_materialization_applies_read_stream_options_before_table(macr
 
     compile(rendered, f"{macro_name}.py", "exec")
 
-    option = 'reader = reader.option("startSnapshotId", "12345")'
+    option = next(
+        line.strip() for line in rendered.splitlines() if "reader = reader.option(" in line
+    )
+    assert call_arguments(rendered, "option", "reader")[0][0] == ("startSnapshotId", "12345")
     table = "reader.table("
     assert option in rendered
     assert rendered.index(option) < rendered.index(table)
@@ -728,8 +739,12 @@ def test_streaming_materialization_renders_read_stream_options_on_separate_lines
 
     compile(rendered, f"{macro_name}.py", "exec")
 
-    for option, value in read_stream_options.items():
-        assert f'\n{reader_indent}reader = reader.option("{option}", "{value}")\n' in rendered
+    calls = call_arguments(rendered, "option", "reader")
+    assert [args for args, _ in calls] == list(read_stream_options.items())
+    assert len({line for _, line in calls}) == len(read_stream_options)
+    assert all(
+        rendered.splitlines()[line - 1].startswith(reader_indent + "reader =") for _, line in calls
+    )
 
 
 def test_streaming_materialization_only_waits_when_configured():
@@ -835,10 +850,14 @@ def test_write_stream_options_render_on_data_stream_writer():
         }
     )
 
-    assert '.option("fanout-enabled", "true")' in rendered
-    assert '.option("check-nullability", "true")' in rendered
-    assert '.option("check-ordering", "false")' in rendered
-    assert '.option("snapshot-property.app-id", "my_supervisor_v1")' in rendered
+    assert ("fanout-enabled", "true") in [args for args, _ in call_arguments(rendered, "option")]
+    assert ("check-nullability", "true") in [
+        args for args, _ in call_arguments(rendered, "option")
+    ]
+    assert ("check-ordering", "false") in [args for args, _ in call_arguments(rendered, "option")]
+    assert ("snapshot-property.app-id", "my_supervisor_v1") in [
+        args for args, _ in call_arguments(rendered, "option")
+    ]
     writer_start = _source().index("{{ dataframe }}.writeStream")
     assert _source().index("spark__write_stream_options_clause", writer_start) > writer_start
 
@@ -880,11 +899,21 @@ def test_read_stream_options_render_on_data_stream_reader():
         }
     )
 
-    assert 'reader = reader.option("stream-from-timestamp", "1628000000000")' in rendered
-    assert 'reader = reader.option("startSnapshotId", "12345")' in rendered
-    assert 'reader = reader.option("startingVersion", "latest")' in rendered
-    assert 'reader = reader.option("streamingSkipDeleteSnapshots", "true")' in rendered
-    assert 'reader = reader.option("streaming-max-rows-per-micro-batch", "500")' in rendered
+    assert ("stream-from-timestamp", "1628000000000") in [
+        args for args, _ in call_arguments(rendered, "option", "reader")
+    ]
+    assert ("startSnapshotId", "12345") in [
+        args for args, _ in call_arguments(rendered, "option", "reader")
+    ]
+    assert ("startingVersion", "latest") in [
+        args for args, _ in call_arguments(rendered, "option", "reader")
+    ]
+    assert ("streamingSkipDeleteSnapshots", "true") in [
+        args for args, _ in call_arguments(rendered, "option", "reader")
+    ]
+    assert ("streaming-max-rows-per-micro-batch", "500") in [
+        args for args, _ in call_arguments(rendered, "option", "reader")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -949,3 +978,24 @@ def test_rewrite_streaming_sql_preserves_ctes_and_quoted_relation_aliases():
 
     assert "WITH events AS (SELECT * FROM __dbt_stream_input_0 AS source_events)" in rewritten
     assert "SELECT * FROM events" in rewritten
+
+
+def test_streaming_creation_options_preserve_quoted_text():
+    from tests.unit.quote_rendering import macro_module
+
+    value = 'say "hello" café😀'
+    module = macro_module(
+        "materializations/streaming.sql",
+        {
+            "options": {'custom"key': value},
+            "file_format": "iceberg",
+            "read_stream_options": {},
+            "write_stream_options": {},
+        },
+        python__partitionedBy_clause=lambda: "",
+        python__location_clause=lambda: "",
+        python__tblproperties_clause=lambda: "",
+        env_var=lambda name, default: default,
+    )
+    rendered = module.start_stream("df", False)
+    compile(rendered, "<stream>", "exec")

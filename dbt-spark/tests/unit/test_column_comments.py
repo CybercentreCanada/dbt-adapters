@@ -103,3 +103,15 @@ class TestGetPersistDocColumns:
         assert "col2" in result
         assert "col3" in result
         assert len(result) == 2
+
+
+def test_view_column_description_uses_actual_literal_escaping():
+    from tests.unit.quote_rendering import macro_module
+    from dbt.adapters.spark.relation_configs.write_order import sql_string
+
+    value = "column\\'s description"
+    output = macro_module("adapters.sql").get_column_comment_sql(
+        "a`b", {"a`b": {"description": value}}
+    )
+    assert sql_string(value) in output
+    assert "`a``b`" in output
