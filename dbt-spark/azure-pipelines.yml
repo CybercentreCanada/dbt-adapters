@@ -1,17 +1,22 @@
 trigger:
   branches:
+    exclude:
+      - "*"
+  tags:
     include:
-      - main
+      - "dbt-spark/v*"
+
+pr: none
 
 pool: cybertron-build-pool
 
 variables:
-  tag: '$(Build.BuildId)'
   pythonVersion: "3.10"
 
 stages:
   - stage: Build_and_Publish_Python_Artifact
     displayName: Build, package and publish python artifacts.
+    condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/tags/dbt-spark/v'), in(variables['Build.Reason'], 'IndividualCI', 'BatchedCI'))
     jobs:
       - job: BuildPythonArtifact
         displayName: Build and package python artifacts.
@@ -19,7 +24,11 @@ stages:
           clean: all
 
         steps:
+          - checkout: self
+            fetchDepth: 0
+
           - script: |
+              set -eu
               virtualenv -p python$(pythonVersion) env
               source env/bin/activate
               python -m pip install hatch
@@ -27,8 +36,16 @@ stages:
 
           - script: |
               source env/bin/activate
-              set -eux
+              set -eu
               cd dbt-spark
+              python - <<'PY'
+              import os
+              import runpy
+              version = runpy.run_path("src/dbt/adapters/spark/__version__.py")["version"]
+              expected = "refs/tags/dbt-spark/v" + version
+              if os.environ["BUILD_SOURCEBRANCH"] != expected:
+                  raise SystemExit("Release tag does not match dbt-spark source version")
+              PY
               hatch build
             displayName: 'Build the dbt-spark adapter'
 
@@ -41,6 +58,7 @@ stages:
       - job: PublishArtifactToPypi
         displayName: Publish artifact to BagOfHolding Unclass
         dependsOn: BuildPythonArtifact
+        condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/tags/dbt-spark/v'), in(variables['Build.Reason'], 'IndividualCI', 'BatchedCI'))
         steps:
           - task: DownloadPipelineArtifact@2
             inputs:
@@ -50,8 +68,9 @@ stages:
             displayName: 'Download dbt-spark adapter build artifact'
 
           - script: |
+              set -eu
               virtualenv -p python$(pythonVersion) env
               source env/bin/activate
-              pip install twine
-              python dbt-spark/scripts/publish_artifacts.py --repository pypi-ap --config-file /azp/pypirc/pypirc "$(Pipeline.Workspace)/dbt-spark"
+              pip install twine requests packaging
+              python dbt-spark/scripts/publish_artifacts.py --release-tag "$(Build.SourceBranch)" --repository pypi-ap --config-file /azp/pypirc/pypirc "$(Pipeline.Workspace)/dbt-spark"
             displayName: 'Publish artifact to bagofholding.cse-cst.gc.ca'

@@ -9,12 +9,12 @@ versionFormat: '## dbt-spark {{.Version}} - {{.Time.Format "January 02, 2006"}}'
 kindFormat: '### {{.Kind}}'
 changeFormat: |-
     {{- $IssueList := list }}
-    {{- $changes := splitList " " $.Custom.Issue }}
+    {{- $changes := compact (splitList " " (default "" $.Custom.Issue)) }}
     {{- range $issueNbr := $changes }}
         {{- $changeLink := "[#nbr](https://github.com/dbt-labs/dbt-adapters/issues/nbr)" | replace "nbr" $issueNbr }}
         {{- $IssueList = append $IssueList $changeLink  }}
     {{- end -}}
-    - {{.Body}} ({{ range $index, $element := $IssueList }}{{if $index}}, {{end}}{{$element}}{{end}})
+    - {{.Body}}{{ if $IssueList }} ({{ range $index, $element := $IssueList }}{{if $index}}, {{end}}{{$element}}{{end}}){{ end }}
 kinds:
 -   label: Breaking Changes
 -   label: Features
@@ -23,12 +23,12 @@ kinds:
 -   label: Dependencies
     changeFormat: |-
         {{- $PRList := list }}
-        {{- $changes := splitList " " $.Custom.PR }}
+        {{- $changes := compact (splitList " " (default "" $.Custom.PR)) }}
         {{- range $pullrequest := $changes }}
             {{- $changeLink := "[#nbr](https://github.com/dbt-labs/dbt-adapters/pull/nbr)" | replace "nbr" $pullrequest }}
             {{- $PRList = append $PRList $changeLink  }}
         {{- end -}}
-        - {{.Body}} ({{ range $index, $element := $PRList }}{{if $index}}, {{end}}{{$element}}{{end}})
+        - {{.Body}}{{ if $PRList }} ({{ range $index, $element := $PRList }}{{if $index}}, {{end}}{{$element}}{{end}}){{ end }}
     skipGlobalChoices: true
     additionalChoices:
     -   key: Author
@@ -42,12 +42,12 @@ kinds:
 -   label: Security
     changeFormat: |-
         {{- $PRList := list }}
-        {{- $changes := splitList " " $.Custom.PR }}
+        {{- $changes := compact (splitList " " (default "" $.Custom.PR)) }}
         {{- range $pullrequest := $changes }}
             {{- $changeLink := "[#nbr](https://github.com/dbt-labs/dbt-adapters/pull/nbr)" | replace "nbr" $pullrequest }}
             {{- $PRList = append $PRList $changeLink  }}
         {{- end -}}
-        - {{.Body}} ({{ range $index, $element := $PRList }}{{if $index}}, {{end}}{{$element}}{{end}})
+        - {{.Body}}{{ if $PRList }} ({{ range $index, $element := $PRList }}{{if $index}}, {{end}}{{$element}}{{end}}){{ end }}
     skipGlobalChoices: true
     additionalChoices:
     -   key: Author
@@ -76,7 +76,7 @@ custom:
 footerFormat: |
     {{- /* We only want to include non-dbt contributors, so build a list of Core and Adapters maintainers for exclusion */ -}}
     {{- $maintainers := list -}}
-    {{- $core_team := splitList " " .Env.CORE_TEAM -}}
+    {{- $core_team := compact (splitList " " (default "" .Env.CORE_TEAM)) -}}
     {{- range $team_member := $core_team -}}
         {{- /* ensure all names in this list are all lowercase for later matching purposes */ -}}
         {{- $team_member_lower := lower $team_member -}}
@@ -90,27 +90,27 @@ footerFormat: |
     {{- $contributorDict := dict -}}
     {{- range $change := .Changes -}}
         {{- /* PRs can have multiple authors */ -}}
-        {{- $authorList := splitList " " $change.Custom.Author -}}
+        {{- $authorList := compact (splitList " " (default "" $change.Custom.Author)) -}}
 
         {{- /* Loop through all non-dbt authors for this changelog */ -}}
         {{- range $author := $authorList -}}
             {{- $authorLower := lower $author -}}
             {{- if not (has $authorLower $maintainers) -}}
 
-                {{- $changeList := splitList " " $change.Custom.Author -}}
+                {{- $changeList := compact (splitList " " (default "" $change.Custom.Author)) -}}
                 {{- $IssueList := list -}}
                 {{- $changeLink := $change.Kind -}}
 
                 {{- /* Build the issue link */ -}}
                 {{- if or (eq $change.Kind "Dependencies") (eq $change.Kind "Security") -}}
-                    {{- $changes := splitList " " $change.Custom.PR -}}
+                    {{- $changes := compact (splitList " " (default "" $change.Custom.PR)) -}}
                     {{- range $issueNbr := $changes -}}
                         {{- $changeLink := "[#nbr](https://github.com/dbt-labs/dbt-adapters/pull/nbr)" | replace "nbr" $issueNbr -}}
                         {{- $IssueList = append $IssueList $changeLink -}}
                     {{- end -}}
 
                 {{- else -}}
-                    {{- $changes := splitList " " $change.Custom.Issue -}}
+                    {{- $changes := compact (splitList " " (default "" $change.Custom.Issue)) -}}
                     {{- range $issueNbr := $changes -}}
                         {{- $changeLink := "[#nbr](https://github.com/dbt-labs/dbt-adapters/issues/nbr)" | replace "nbr" $issueNbr -}}
                         {{- $IssueList = append $IssueList $changeLink -}}
@@ -139,6 +139,6 @@ footerFormat: |
     {{- if $contributorDict }}
     ### Contributors
     {{- range $k,$v := $contributorDict }}
-    - [@{{ $k }}](https://github.com/{{ $k }}) ({{ range $index, $element := $v }}{{ if $index }}, {{ end }}{{ $element }}{{ end }})
+    - [@{{ $k }}](https://github.com/{{ $k }}){{ if $v }} ({{ range $index, $element := $v }}{{ if $index }}, {{ end }}{{ $element }}{{ end }}){{ end }}
     {{- end }}
     {{- end }}

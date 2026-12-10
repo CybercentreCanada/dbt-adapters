@@ -1146,3 +1146,47 @@ models:
 ## Contribute
 
 - Want to help us build `dbt-spark`? Check out the [Contributing Guide](CONTRIBUTING.md).
+
+## Releasing to Bag of Holdings
+
+From `dbt-spark/`, install `changie` on your PATH and start with a clean Git
+working tree (including untracked files). The script uses `origin` by default:
+
+```bash
+python scripts/release.py --dry-run  # Preview the next patch release
+python scripts/release.py           # Increment patch
+python scripts/release.py minor     # Increment minor and reset patch
+python scripts/release.py major     # Increment major and reset minor/patch
+python scripts/release.py patch --remote origin
+python scripts/release.py cccs                 # Increment CCCS number; keep flag
+python scripts/release.py cccs --keep-flag      # Explicitly keep flag
+python scripts/release.py cccs --remove-flag    # Increment CCCS number; remove flag
+python scripts/release.py patch --remove-flag  # Increment patch; remove CCCS flag
+```
+
+For `1.11.0+cccs.4.experimental`, `cccs` produces
+`1.11.0+cccs.5.experimental`; `cccs --remove-flag` produces `1.11.0+cccs.5`.
+The public major/minor/patch version stays unchanged during a CCCS bump.
+CCCS options require `+cccs.<number>` with an optional dot-separated flag;
+a missing or malformed CCCS suffix is rejected. Flag removal also works with
+major, minor, and patch bumps. Keeping the flag is the default.
+
+The script reads `src/dbt/adapters/spark/__version__.py`, preserves its local
+version suffix (such as `+cccs.4`), batches unreleased changie fragments, merges
+the changelog, and commits the version and changelog changes. It creates an
+annotated `dbt-spark/v<version>` tag whose message contains the changie release
+notes, then pushes the current branch and that tag atomically. Existing local
+or remote tags are rejected. A failure leaves local changes available for
+inspection; if the push fails, the release commit and tag remain local. After
+resolving the push failure, retry that same atomic push rather than bumping again:
+
+```bash
+git push --atomic origin HEAD:refs/heads/<branch> refs/tags/dbt-spark/v<version>
+```
+
+Azure publishing runs only for CI triggered by `dbt-spark/v*` tags, checks that
+the tag matches the package version, and skips the whole version if any of its
+distributions already exist in Bag of Holdings. Branch pushes, other adapters'
+tags, and manual builds cannot publish. Duplicate-upload responses are also
+skipped if another publisher wins the race. A partially published version is
+left untouched; publish a new version to ship corrected or additional files.
