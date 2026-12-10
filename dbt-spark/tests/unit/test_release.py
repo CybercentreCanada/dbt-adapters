@@ -222,3 +222,77 @@ def test_cli_defaults_to_cccs_bump(release_module, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["release.py"])
     release_module.main()
     callback.assert_called_once_with("cccs", "origin", False, False)
+
+
+def test_commit_retries_when_hook_changes_release_notes(release_repo):
+    module, git, _, remote = release_repo
+    hook = Path(git("rev-parse", "--show-toplevel")) / ".git/hooks/pre-commit"
+    hook.write_text(
+        """#!/usr/bin/env python3
+from pathlib import Path
+marker = Path('.git/hooks/retried')
+if not marker.exists():
+    notes = Path('dbt-spark/.changes/1.2.3+cccs.5.md')
+    notes.write_text(notes.read_text() + 'Hook formatting applied\\n')
+    marker.touch()
+    raise SystemExit(1)
+"""
+    )
+    hook.chmod(0o755)
+    module.release()
+    tag = "dbt-spark/v1.2.3+cccs.5"
+    assert "Hook formatting applied" in git("tag", "-l", tag, "--format=%(contents)")
+    assert git("--git-dir=" + str(remote), "rev-parse", tag + "^{}") == git("rev-parse", "HEAD")
+    assert not git("status", "--porcelain")
+
+
+def test_commit_failure_without_edits_is_not_retried(release_repo):
+    module, git, _, remote = release_repo
+    root = Path(git("rev-parse", "--show-toplevel"))
+    hook = root / ".git/hooks/pre-commit"
+    hook.write_text(
+        """#!/bin/sh
+echo called >> .git/hooks/calls
+echo "Real hook failure" >&2
+exit 1
+"""
+    )
+    hook.chmod(0o755)
+    with pytest.raises(subprocess.CalledProcessError) as exc:
+        module.release()
+    assert "Real hook failure" in exc.value.stderr
+    assert (root / ".git/hooks/calls").read_text().splitlines() == ["called"]
+    assert not git("--git-dir=" + str(remote), "tag", "--list")
+
+
+def test_resume_prepared_release_does_not_bump_again(release_repo):
+    module, git, version, _ = release_repo
+    version.write_text('version = "1.2.3+cccs.5"\n')
+    module.run("changie", "batch", "1.2.3+cccs.5")
+    module.run("changie", "merge")
+    git("add", ".")
+    module.release(resume=True)
+    assert '"1.2.3+cccs.5"' in version.read_text()
+    assert git("tag", "--list") == "dbt-spark/v1.2.3+cccs.5"
+
+
+def test_resume_rejects_unrelated_changes(release_repo):
+    module, _, _, _ = release_repo
+    (module.MODULE / "unrelated.txt").write_text("keep this")
+    with pytest.raises(RuntimeError, match="Unrelated"):
+        module.release(resume=True)
+
+
+def test_cli_reports_captured_hook_output(release_module, monkeypatch, capsys):
+    from unittest.mock import Mock
+    import sys
+
+    error = subprocess.CalledProcessError(
+        1, ["git", "commit"], output="Hook stdout", stderr="Hook stderr"
+    )
+    monkeypatch.setattr(release_module, "release", Mock(side_effect=error))
+    monkeypatch.setattr(sys, "argv", ["release.py"])
+    with pytest.raises(SystemExit):
+        release_module.main()
+    output = capsys.readouterr().err
+    assert "Hook stdout" in output and "Hook stderr" in output

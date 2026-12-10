@@ -1,0 +1,5 @@
+kind: Fixes
+body: Retry release commits once when hooks modify generated files, report captured command failures, and allow resuming a prepared release without incrementing its version again.
+time: 2026-12-10T14:21:24.996135649-05:00
+custom:
+    Author: cccs-jn

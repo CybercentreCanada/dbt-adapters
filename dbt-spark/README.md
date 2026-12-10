@@ -1176,9 +1176,19 @@ version suffix (such as `+cccs.4`), batches unreleased changie fragments, merges
 the changelog, and commits the version and changelog changes. It creates an
 annotated `dbt-spark/v<version>` tag whose message contains the changie release
 notes, then pushes the current branch and that tag atomically. Existing local
-or remote tags are rejected. A failure leaves local changes available for
+or remote tags are rejected. If commit hooks edit the generated release files,
+the script re-stages those files and retries the commit once. Genuine failures
+show the captured command output. A failure leaves local changes available for
 inspection; if the push fails, the release commit and tag remain local. After
-resolving the push failure, retry that same atomic push rather than bumping again:
+a commit failure, fix the reported issue and finish the prepared release without
+incrementing its version again:
+
+```bash
+python scripts/release.py --resume
+```
+
+Resume requires existing release notes and rejects unrelated working-tree changes.
+After resolving a push failure, retry that same atomic push rather than bumping again:
 
 ```bash
 git push --atomic origin HEAD:refs/heads/<branch> refs/tags/dbt-spark/v<version>

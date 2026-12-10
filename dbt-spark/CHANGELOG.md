@@ -30,6 +30,68 @@ For information on prior major and minor releases, see their changelogs:
 - [0.20](https://github.com/dbt-labs/dbt-spark/blob/0.20.latest/CHANGELOG.md)
 - [0.19 and earlier](https://github.com/dbt-labs/dbt-spark/blob/0.19.latest/CHANGELOG.md)
 
+## dbt-spark 1.11.0+cccs.17.experimental - December 10, 2026
+
+### Breaking Changes
+
+- Iceberg write_order is now certified on Spark 4.1.x (verified on Spark 4.1.4 with iceberg-spark-runtime-4.1_2.13:1.12.0); an explicit write_order on Spark 4.0.x or other versions now fails with "write_order requires certified Spark 4.1.x". Omitting write_order keeps existing behavior.
+
+### Features
+
+- Support `Capability.MicrobatchConcurrency` for Iceberg-backed microbatch incremental models. Per-batch tmp relations are suffixed with `model.batch.id` to avoid collisions, the `partitionOverwriteMode` session SET is skipped on the Iceberg path (Iceberg ignores it and Spark 3.5.6 cannot co-locate the SET with the INSERT), and per-batch metadata sync (`check_partition_sync` / `sync_tblproperties`) is skipped only when dbt-core may schedule batches concurrently — it still runs when the model sets `concurrent_batches: false`. The `microbatch` strategy now requires `file_format='iceberg'` and raises a clear compiler error otherwise.
+ ([#0](https://github.com/dbt-labs/dbt-adapters/issues/0))
+- Add post-creation syncing of `tblproperties` for Iceberg tables. On incremental merge runs dbt computes a structural diff between the model config and the existing table properties, issuing `ALTER TABLE SET TBLPROPERTIES` for new/changed keys and `ALTER TABLE UNSET TBLPROPERTIES` for removed keys. Properties prefixed with `polaris_` are automatically excluded from comparison and sync. ([#0](https://github.com/dbt-labs/dbt-adapters/issues/0))
+- Add partition drift detection for Iceberg incremental merge models. Two new flags (`check_partition_sync` and `check_partition_sync_raises`) compare the model's configured partition transform expressions against the existing table spec fetched via `SHOW CREATE TABLE`. When a mismatch is detected dbt logs a warning or raises an error depending on flag configuration. ([#0](https://github.com/dbt-labs/dbt-adapters/issues/0))
+- Add `require_location_root` behavior flag (default true) that raises a compiler error when a table materialization does not specify `location_root`. This ensures all tables are created at explicit storage locations. Disable with `require_location_root: false` in dbt_project.yml flags.
+
+- Rename `use_v1_relation_listing` behavior flag to `use_v2_relation_listing` (default true). The positive naming better reflects the default behavior — v2 relation listing (SHOW TABLES + DESCRIBE EXTENDED) is used first, falling back to v1 (SHOW TABLE EXTENDED) on failure. Set `use_v2_relation_listing: false` in dbt_project.yml flags to revert to legacy v1-first listing for catalogs that do not support v2 tables.
+
+- Add `set_partition_overwrite_mode` behavior flag (default true) that controls whether `SET spark.sql.sources.partitionOverwriteMode = DYNAMIC` is emitted before insert_overwrite and microbatch operations with partition_by. On Iceberg this is a no-op (Iceberg handles dynamic overwrite natively), but it serves as a defensive measure. Disable with `set_partition_overwrite_mode: false` in dbt_project.yml flags if the session-level SET causes issues in your environment.
+
+- Add a `streaming` materialization for SQL and Python models in local Spark sessions. SQL streaming models read every declared ref and source through Structured Streaming temporary views, while Python models return a streaming DataFrame. Streaming models create their sink table with DataFrameWriterV2, synchronize Iceberg table properties and persisted comments on reruns, and can wait for completion with the `await_termination` behavior flag or model config. Configure checkpoint storage with `checkpoint_basedir` or `DBT_STREAMING_CHECKPOINT_BASEDIR`. Iceberg streaming models can configure fanout, nullability, ordering, and snapshot metadata with validated `write_stream_options`; `stream_options` has been renamed. Configure validated Iceberg incremental table reads with `read_stream_options`, which applies to every dbt-managed streaming ref and source. Both option maps are supported only by streaming models.
+
+- CCCS: Add default-enabled, session-only fast Iceberg relation listing using SHOW TABLES and SHOW VIEWS without per-table DESCRIBE, with concurrency-safe per-session/catalog detection caching and an iceberg_listing_fast opt-out.
+- CCCS: Add Iceberg write_order configuration for batch SQL and Python models on Spark 4.0.x and Iceberg formats v2/v3, including drift synchronization, unordered resets, and atomic replacement semantics.
+- Support opt-in session-scoped SQL and Python scalar UDFs on Apache Spark 4.1.3 with Polaris Iceberg REST catalogs, including dependency replay, owned-function cleanup, and explicit native-parser table-only metadata discovery.
+
+### Fixes
+
+- Microbatch runs now sync partition checks, tblproperties and persisted docs once per invocation in the first (always sequential) batch, so concurrent batches no longer skip drift fixes or race on metadata commits. `persist_docs` now updates the table comment on existing tables with `COMMENT ON TABLE`, and table and column comments are only altered when they differ from the current values.
+
+- Default configurable materializations to Iceberg when `file_format` is omitted. Validate partition transforms before execution for every dbt-spark materialization that consumes `partition_by`, rejecting unsupported transforms such as `hour(event_time)`. Iceberg SQL writers accept `truncate(L, col)` for STRING, BINARY, INT, BIGINT, and DECIMAL columns; Python and streaming writers report a compiler error for `truncate`, which Spark's DataFrameWriterV2 does not support.
+
+- Avoid deprecated Spark partition transform helpers when creating Python batch tables and Python or SQL streaming sink tables on Spark 4, while retaining legacy-runtime support and unchanged partition_by syntax.
+- Fix Python model execution for microbatch configurations by normalizing timezone representations and providing datetime and tzlocal dependencies in the execution namespace.
+- Use distinct locations for Python incremental staging tables.
+- Include persistent Iceberg views in DESCRIBE-based session catalog relation listing.
+- Honor location_root for Iceberg Python writes using a DataFrameWriterV2 table property, with local integration coverage for physical incremental staging and temporary-view compatibility.
+- Correct Spark session cursor result consumption and exception propagation, preserve unique catalog column identity, surface relation metadata errors, and normalize Iceberg partition expressions without losing quoted identifier semantics.
+- Mark newly created Iceberg incremental relations as Iceberg in the relation cache so later microbatch batches in the same run (e.g. hourly batches partitioned by hours(event_time)) use Iceberg INSERT OVERWRITE syntax instead of failing with a partition clause syntax error.
+- Validate Spark streaming options before hooks and target updates, reject them on other materializations, preserve quoted writer option values, and clarify active-query restart guidance.
+- Use the resolved physical Python incremental staging identifier for its storage location and reject identifiers that match the target.
+- Respect the V2 relation-listing behavior flag when selecting fast Iceberg listing in table-only mode.
+- Clarify the use_v2_relation_listing flag description, including its fallback and fast-listing behavior.
+- Avoid escaping embedded identifier quotes twice by using the base relation quoting implementation.
+- Preserve trailing SQL line comments when creating table and incremental model schemas.
+- Preserve quotes, backslashes, and Unicode in Spark metadata and generated Python settings, and preserve quoted partition column identity across validation and writer execution.
+
+### Under the Hood
+
+- Run dagger integration tests on Python 3.11 since dbt-core 1.latest dropped 3.10 ([#2285](https://github.com/dbt-labs/dbt-adapters/issues/2285))
+- Align all dbt-spark test and CI Spark runtimes to Spark 4.1.4 on Java 17 (hatch local-spark-tests, local-spark-iceberg and write-order-tests, the Docker thrift image and the dagger Spark container, with the Hudi bundle moved to hudi-spark4.1-bundle_2.13:1.2.1 and spark.driver.userClassPathFirst removed because it breaks Hudi writes on Spark 4.1), and add a functional test that every version of a versioned hourly microbatch model stays partitioned by hours(event_time).
+- Add a dbt-spark release script with annotated changie tags and atomic pushes; publish tagged releases only and skip existing package versions. Default to CCCS version increments with optional flag retention or removal.
+
+### Dependencies
+
+- Require dbt-adapters 1.24.6 or newer for consistent identifier quoting. ([#2337](https://github.com/dbt-labs/dbt-adapters/pull/2337))
+
+### Contributors
+- [@cccs](https://github.com/cccs) ([#0](https://github.com/dbt-labs/dbt-adapters/issues/0), [#0](https://github.com/dbt-labs/dbt-adapters/issues/0), [#0](https://github.com/dbt-labs/dbt-adapters/issues/0))
+- [@cccs-jn](https://github.com/cccs-jn)
+- [@sriramr98](https://github.com/sriramr98) ([#2337](https://github.com/dbt-labs/dbt-adapters/pull/2337))
+- [@tauhid621](https://github.com/tauhid621) ([#2285](https://github.com/dbt-labs/dbt-adapters/issues/2285))
+
+
 ## dbt-spark 1.11.0-rc1 - July 08, 2026
 
 ### Fixes
