@@ -91,6 +91,15 @@ For information on prior major and minor releases, see their changelogs:
 - [@sriramr98](https://github.com/sriramr98) ([#2337](https://github.com/dbt-labs/dbt-adapters/pull/2337))
 - [@tauhid621](https://github.com/tauhid621) ([#2285](https://github.com/dbt-labs/dbt-adapters/issues/2285))
 
+## dbt-spark 1.11.0+cccs.18.experimental - December 10, 2026
+
+### Fixes
+
+- Retry release commits once when hooks modify generated files, report captured command failures, and allow resuming a prepared release without incrementing its version again.
+
+### Contributors
+- [@cccs-jn](https://github.com/cccs-jn)
+
 
 ## dbt-spark 1.11.0-rc1 - July 08, 2026
 
