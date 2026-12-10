@@ -1153,8 +1153,8 @@ From `dbt-spark/`, install `changie` on your PATH and start with a clean Git
 working tree (including untracked files). The script uses `origin` by default:
 
 ```bash
-python scripts/release.py --dry-run  # Preview the next patch release
-python scripts/release.py           # Increment patch
+python scripts/release.py --dry-run  # Preview the next CCCS release
+python scripts/release.py           # Increment CCCS number; keep flag
 python scripts/release.py minor     # Increment minor and reset patch
 python scripts/release.py major     # Increment major and reset minor/patch
 python scripts/release.py patch --remote origin

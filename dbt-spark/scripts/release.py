@@ -36,7 +36,7 @@ def bump_version(version, component, remove_flag=False):
     return ".".join(map(str, parts)) + suffix
 
 
-def release(component="patch", remote="origin", dry_run=False, remove_flag=False):
+def release(component="cccs", remote="origin", dry_run=False, remove_flag=False):
     source = (MODULE / VERSION_FILE).read_text()
     match = re.search(r'^version\s*=\s*[\'"]([^\'"]+)[\'"]', source, re.MULTILINE)
     if not match:
@@ -83,7 +83,7 @@ def release(component="patch", remote="origin", dry_run=False, remove_flag=False
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "component", nargs="?", choices=("major", "minor", "patch", "cccs"), default="patch"
+        "component", nargs="?", choices=("major", "minor", "patch", "cccs"), default="cccs"
     )
     flags = parser.add_mutually_exclusive_group()
     flags.add_argument(

@@ -78,8 +78,8 @@ else:
 def test_release_pushes_branch_and_annotated_notes_tag(release_repo):
     module, git, version, remote = release_repo
     module.release()
-    tag = "dbt-spark/v1.2.4+cccs.4"
-    assert '"1.2.4+cccs.4"' in version.read_text()
+    tag = "dbt-spark/v1.2.3+cccs.5"
+    assert '"1.2.3+cccs.5"' in version.read_text()
     assert git("cat-file", "-t", "refs/tags/" + tag) == "tag"
     assert "Test release notes" in git("tag", "-l", tag, "--format=%(contents)")
     assert git("rev-parse", "HEAD") == git("--git-dir=" + str(remote), "rev-parse", "main")
@@ -98,14 +98,14 @@ def test_dry_run_does_not_mutate(release_repo):
 
 def test_dirty_worktree_rejected(release_repo):
     module, _, version, _ = release_repo
-    version.write_text('version = "1.2.3"\n')
+    version.write_text('version = "1.2.3+cccs.3"\n')
     with pytest.raises(RuntimeError, match="clean"):
         module.release()
 
 
 def test_remote_tag_collision_rejected(release_repo):
     module, git, _, remote = release_repo
-    tag = "dbt-spark/v1.2.4+cccs.4"
+    tag = "dbt-spark/v1.2.3+cccs.5"
     git("--git-dir=" + str(remote), "tag", tag, "main")
     with pytest.raises(RuntimeError, match="already exists on"):
         module.release()
@@ -152,8 +152,8 @@ def test_real_changie_release_preserves_markdown_notes(release_repo, monkeypatch
     git("commit", "-m", "Real changie configuration")
     monkeypatch.setenv("PATH", str(Path(REAL_CHANGIE).parent) + os.pathsep + os.environ["PATH"])
     module.release()
-    tag = "dbt-spark/v1.2.4+cccs.4"
-    notes = (module.MODULE / ".changes/1.2.4+cccs.4.md").read_text()
+    tag = "dbt-spark/v1.2.3+cccs.5"
+    notes = (module.MODULE / ".changes/1.2.3+cccs.5.md").read_text()
     assert "## dbt-spark" in notes
     assert git("tag", "-l", tag, "--format=%(contents)").strip() == notes.strip()
     assert git("--git-dir=" + str(remote), "rev-parse", tag + "^{}") == git("rev-parse", "HEAD")
@@ -211,3 +211,14 @@ def test_cli_cccs_flag_options(release_module, monkeypatch, flag, expected):
     monkeypatch.setattr(sys, "argv", ["release.py", "cccs", flag, "--dry-run"])
     release_module.main()
     callback.assert_called_once_with("cccs", "origin", True, expected)
+
+
+def test_cli_defaults_to_cccs_bump(release_module, monkeypatch):
+    from unittest.mock import Mock
+    import sys
+
+    callback = Mock()
+    monkeypatch.setattr(release_module, "release", callback)
+    monkeypatch.setattr(sys, "argv", ["release.py"])
+    release_module.main()
+    callback.assert_called_once_with("cccs", "origin", False, False)

@@ -1,5 +1,5 @@
 kind: Under the Hood
-body: Add a dbt-spark release script with annotated changie tags and atomic pushes; publish tagged releases only and skip existing package versions. Support CCCS version increments with optional flag retention or removal.
+body: Add a dbt-spark release script with annotated changie tags and atomic pushes; publish tagged releases only and skip existing package versions. Default to CCCS version increments with optional flag retention or removal.
 time: 2026-12-10T10:34:16.830773637-05:00
 custom:
     Author: cccs-jn
